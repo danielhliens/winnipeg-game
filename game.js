@@ -282,9 +282,17 @@ const hand = (G, o, linked) => { const lm = C[o.card].mod?.loneMul || 1, k = !li
   if (o.op === 'stash') return T.chips.stash * stat(G, o, 'cut') * (linked ? 1 : lm) * k;
   if (o.op === 'crew') return T.chips.crew * o.lvl * k;
   return T.chips[o.op] * stat(G, o, 'street') * k; };
-function night(G, dry) {
+function night(G, dry) {   // plan the lines a few ways and keep the one that pays most, so adding an operation never lowers Cash
+  // fresh: every line from scratch · loyal: last week's lines first (they carry growth and the Cartel's bonus) · sit out: the newest operations stay unlinked and earn only their own $
+  let best = netPlan(G, dry, false, null); const aged = Object.keys(G.routeAge || {}).length > 0;
+  const tryPlan = (loyal, sit) => { const r = netPlan(G, dry, loyal, sit); if (r.cash > best.cash) best = r; };
+  if (aged) tryPlan(true, null);
+  const sit = new Set(); for (const o of G.ops.filter(o => !o.age && o.op !== 'crew').sort((a, b) => (b.seq || 0) - (a.seq || 0))) { sit.add(o); tryPlan(false, sit); if (aged) tryPlan(true, sit); }   // newest first: each step is the board as it was before that operation
+  return best;
+}
+function netPlan(G, dry, loyal, sit) {
   const ops = G.ops, labs = ops.filter(o => o.op === 'lab'), stashes = ops.filter(o => o.op === 'stash'), sellers = ops.filter(o => o.op === 'corner' || o.op === 'front'), crews = ops.filter(o => o.op === 'crew');
-  const off = o => G.disabled.has(o) || G.lowNb.has(o.nb), dist = (a, b) => roadDist(a.site, b.site);
+  const off = o => G.disabled.has(o) || G.lowNb.has(o.nb), dist = (a, b) => roadDist(a.site, b.site), idle = o => off(o) || !!sit?.has(o);
   // crew cover: a Crew guards every operation in its reach (no skim)
   const covered = new Set(), coverBy = new Map();
   for (const c of crews) { if (off(c)) continue; for (const o of ops) if (o !== c && o.op !== 'crew' && inReach(G, c, o) && !covered.has(o)) { covered.add(o); coverBy.set(o, c); } }
@@ -293,11 +301,12 @@ function night(G, dry) {
   const st = c => stat(G, c, 'street'), cut = x => stat(G, x, 'cut'), courier = c => hasFx(G, 'Courier Network') ? (st(c) + 1) / st(c) : 1;
   // every possible line, valued in full; the best lines take the slots first
   const cand = [];
-  for (const l of labs) { if (off(l)) continue; const B = stat(G, l, 'base');
-    for (const c of sellers) if (!off(c) && inReach(G, l, c)) cand.push({l, x: null, c, B, v: B * st(c) * courier(c) * kOf(l, c), d: dist(l, c)});
-    for (const x of stashes) if (!off(x) && inReach(G, l, x)) { const k1 = kOf(l, x) * cut(x);
-      for (const c of sellers) if (!off(c) && inReach(G, x, c)) cand.push({l, x, c, B, v: B * k1 * st(c) * kOf(x, c), d: dist(l, x) + dist(x, c)}); } }
-  cand.sort((p, q) => q.v - p.v || p.d - q.d || p.l.site - q.l.site || (p.x?.site || 0) - (q.x?.site || 0) || p.c.site - q.c.site);
+  for (const l of labs) { if (idle(l)) continue; const B = stat(G, l, 'base');
+    for (const c of sellers) if (!idle(c) && inReach(G, l, c)) cand.push({l, x: null, c, B, v: B * st(c) * courier(c) * kOf(l, c), d: dist(l, c)});
+    for (const x of stashes) if (!idle(x) && inReach(G, l, x)) { const k1 = kOf(l, x) * cut(x);
+      for (const c of sellers) if (!idle(c) && inReach(G, x, c)) cand.push({l, x, c, B, v: B * k1 * st(c) * kOf(x, c), d: dist(l, x) + dist(x, c)}); } }
+  const old = p => !loyal ? 0 : p.x ? +(age(p.l, p.x) > 0 && age(p.x, p.c) > 0) : +(age(p.l, p.c) > 0);
+  cand.sort((p, q) => old(q) - old(p) || q.v - p.v || p.d - q.d || p.l.site - q.l.site || (p.x?.site || 0) - (q.x?.site || 0) || p.c.site - q.c.site);
   const slotsIn = new Map(), slotsOut = new Map();
   for (const l of labs) slotsOut.set(l, off(l) ? 0 : stat(G, l, 'out'));
   for (const x of stashes) { slotsIn.set(x, off(x) ? 0 : stat(G, x, 'inn')); slotsOut.set(x, off(x) ? 0 : stat(G, x, 'out')); }
@@ -384,7 +393,7 @@ const STAGE = {lab: 'S1 · Base', stash: 'S2 · Cut', corner: 'S3 · Street', fr
 const CITY = (() => { const c = typeof window !== 'undefined' && window.CITY_CFG; if (!c) return {id: 'winnipeg', name: 'Winnipeg', mapData: 'winnipeg_map_data.json', defaultDistrict: 'downtown', titleArt: true,
     game: k => `game_${k}.json`, folder: k => k, pixel: ['downtown', 'stvital'], manifest: (k, season) => `pixel/${k}/manifest.json`, pixFile: (k, f, season) => (f.endsWith('_nb.png') || season !== 'winter' ? `pixel/${k}/` : /^[VD]/.test(f) ? 'pixel/winter/both/' : `pixel/winter/${k}/`) + f};
   const by = {}; for (const d of c.districts) by[d.key] = d;   // key: letters only (the rules and saves); folder: the map files' id, hyphens kept
-  return {id: c.id, name: c.name, mapData: c.mapData, defaultDistrict: c.defaultDistrict, titleArt: false, titleImage: c.titleImage, cityView: c.cityView, districts: c.districts,
+  return {id: c.id, name: c.name, late: c.late, mapData: c.mapData, defaultDistrict: c.defaultDistrict, titleArt: false, titleImage: c.titleImage, cityView: c.cityView, districts: c.districts,
     game: k => (by[k] || by[c.defaultDistrict]).game, folder: k => by[k]?.folder || k, pixel: c.districts.filter(d => d.pixel).map(d => d.key),
     manifest: (k, season) => c.manifest.replace('{district}', by[k]?.folder || k).replace('{season}', season || 'summer'), pixFile: null};   // file names come from each manifest's "files"
 })();
@@ -466,7 +475,7 @@ function placeReason(name, i) {   // why an operation can't go in neighbourhood 
 }
 function place(name, sid) {
   const s = SITES[sid];
-  G.ops[sid] = {card: name, site: sid, nb: s.nb, lvl: 1, upg: [], crew: null, weeks: 0};
+  G.ops[sid] = {card: name, site: sid, nb: s.nb, lvl: 1, upg: [], crew: null, weeks: 0, seq: G.opSeq = (G.opSeq || 0) + 1};
   if (G.phase === 'play' && !G.nb[s.nb].owner) { G.nb[s.nb].owner = 'me'; if (!QUIET) tip(`You move into <b>${NBD[s.nb].name}</b>.`); }   // opening in an empty neighbour claims it
 }
 
@@ -492,6 +501,8 @@ const raidAt = () => GANG()?.raidAt ?? RULES.raidAt, raidP = () => GANG()?.raidP
 const bossWeek = (w = G?.week) => !!RT.war && w > 0 && w % RT.war.every === 0;
 const rivalBoss = () => Rules.GANGS[G.rival].boss;
 const nbDef = i => sumStat(opsIn(i), 'def');
+const rivalGone = () => !!G && !IDS.some(i => G.nb[i].owner === 'oc');
+const revengeWeek = () => { const e = RT.war.every, w = G.bossDone ? G.week + 1 : G.week, n = Math.ceil(w / e) * e; return n <= RULES.weeks ? n : null; };   // cleared off the map, the rival comes back for the next war
 function warTotals() {   // every operation you hold (⚔ + 1.5 × 🛡) against the rival's whole turf (each neighbourhood's base and its spots' levels) and its weekly attack
   const B = board(), W = RT.war, oc = IDS.filter(i => G.nb[i].owner === 'oc');
   const ops = B.ops.reduce((a, o) => a + Rules.stat(B, o, 'atk') + W.defW * Rules.stat(B, o, 'def'), 0), firm = Object.keys(F().standFirm || {}).length ? 3 : 0, push = F().pushWon ? 4 : 0;
@@ -524,7 +535,7 @@ const heatNext = (i, add) => Math.max(0, Math.min(RULES.heatMax, Math.round(G.nb
 /* ---------------- the week's Cash: Base Value × Cut × Street Value, from rules.js ---------------- */
 function board() {   // the state the shared rules read, built from the game's state
   const H = new Set(held()), oc = new Set(IDS.filter(i => G.nb[i].owner === 'oc')), ops = [], bySite = {};
-  for (const o of Object.values(G.ops)) { const r = {card: o.card, op: CARDS[o.card].op, nb: o.nb, site: o.site, lvl: o.lvl, enh: o.upg, age: o.weeks}; ops.push(r); bySite[o.site] = r; }
+  for (const o of Object.values(G.ops)) { const r = {card: o.card, op: CARDS[o.card].op, nb: o.nb, site: o.site, lvl: o.lvl, enh: o.upg, age: o.weeks, seq: o.seq}; ops.push(r); bySite[o.site] = r; }
   const stock = new Map(); for (const sid in G.stock || {}) if (bySite[sid]) stock.set(bySite[sid], G.stock[sid]);
   const lie = F()?.lielow || {};
   return {gang: G.gang || 'cartel', week: G.week, ops, bySite, conns: G.conns, held: H, border: new Set([...H].filter(i => [...adj(i)].some(j => oc.has(j)))), rivalNbs: oc,
@@ -680,17 +691,18 @@ function raid(o, why) {
   G.stats.raids++; const i = o.nb, was = nameOf(o.card); if (G.stock) delete G.stock[o.site]; levelDown(o);
   G.events.push(`<b class="bad">${why}:</b> your ${was} in ${NBD[i].name} ${G.ops[o.site] ? 'drops a level' : 'is shut down'}.`);
 }
+const revengeText = () => { const w = revengeWeek(); return w == null ? '' : ` But they’re planning their revenge in <b>week ${w}</b>${w === G.week ? ': tonight' : ''}.`; };
 function checkOcBroken() {
   if (G.ocBroken || IDS.some(i => G.nb[i].owner === 'oc')) return;
-  G.ocBroken = 1; G.events.push(`<b class="ok">${RV().The} are finished.</b> Their connections are yours for the taking.`);
+  G.ocBroken = 1; G.events.push(`<b class="ok">You have cleared ${DN()} of ${RV().the}.</b>${revengeText()}`);
   const pool = Object.values(CARDS).filter(c => c.cls === 'conn' && !G.conns.includes(c.name) && c.gang === G.rival);
   G.ocLoot = []; while (G.ocLoot.length < 3 && pool.length) G.ocLoot.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0].name);
 }
 function showOcLoot(after) {
   SFX.jingle(); strobe('win');
-  modal(`<div class="stamp ok">${RV().short} finished</div><h2>Take their best connection</h2><p>Free, and it gets its own slot on top of your ${RULES.connSlots}.</p>
+  modal(`<div class="stamp ok">Cleared</div><h2>You have cleared ${DN()} of ${RV().the}</h2>${revengeWeek() == null ? '' : `<p>${revengeText().trim()}</p>`}<p>Take their best connection. It’s free, and it gets its own slot.</p>
     <div class="shopGrid">${G.ocLoot.map((n, j) => `<div class="card">${cardHTML(n, `<span class="price"><button data-loot="${j}">Take it</button></span>`)}</div>`).join('')}</div>`);
-  $('gMbox').querySelectorAll('[data-loot]').forEach(b => b.onclick = () => { const n = G.ocLoot[+b.dataset.loot]; addConn(n); G.bonusSlot = (G.bonusSlot || 0) + 1; G.ocLoot = null; tip(`${n} is yours.`); closeModal(); after(); render(); });
+  fitShop(); $('gMbox').querySelectorAll('[data-loot]').forEach(b => b.onclick = () => { const n = G.ocLoot[+b.dataset.loot]; addConn(n); G.bonusSlot = (G.bonusSlot || 0) + 1; G.ocLoot = null; tip(`${n} is yours.`); closeModal(); after(); render(); });
 }
 function winClash(i) {
   const rv = [...adj(i)].filter(j => G.nb[j].owner === 'oc');
@@ -793,7 +805,7 @@ function startWeek() {
   UI.sel = null; UI.pending = null; UI.hold = null; UI.focus = null; render(); { let seen = '1'; try { seen = localStorage.getItem('dt_held'); } catch (_) {} if (!seen && G.week <= 2) setTimeout(() => anchored(atCard(0), () => tip('Tip: hold a card to read all of it.')), 2600); } titleCard(`Week ${G.week}`, G.week === 1 ? `${GANG().name} vs ${RV().The}` : bossWeek() ? `War with ${rivalBoss()}` : G.week === WINTER_WEEK && window.WinterArt ? 'First snow' : '');
   const boss = GANG().boss;
   if (G.week === 1) setTimeout(() => { if (G?.week === 1 && G.phase === 'play' && !G.night) phone(boss, `${RV().The} run the far side of ${DN()}. ${RV().blurb}`); }, 8300);
-  if (bossWeek()) setTimeout(() => { if (G?.phase === 'play' && !G.night && bossWeek() && !warSplash('start')) phone(boss, `${rivalBoss()} wants a war tonight. Make the count too: ${fmt(quota())}.`); }, 1700); else setTimeout(() => phone(boss, BOSS_TXT(G.week)), 1500);
+  if (bossWeek()) setTimeout(() => { if (G?.phase === 'play' && !G.night && bossWeek() && !warSplash('start')) phone(boss, `${rivalBoss()} wants a war tonight. Make the count too: ${fmt(quota())}.`); }, 1700); else setTimeout(() => { if (!G) return; const w = rivalGone() && G.week > 1 ? revengeWeek() : null; phone(boss, w ? `Quiet without ${RV().the}. They’ll want revenge in week ${w}. Get ${fmt(quota())} and get ready.` : BOSS_TXT(G.week)); }, 1500);
 }
 function titleCard(big, small) {
   if (UI.instant) return; const el = $('gTitle'); el.innerHTML = `<b>${big}</b><i></i><span>${small}</span>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); SFX.whoosh();
@@ -890,7 +902,7 @@ function undo() { if (!canUndo()) return; const u = UI.undo; G = JSON.parse(u.g)
 function discard(name) { if (CARDS[name].cls === 'upg') { const d = G.deck.indexOf(name); if (d >= 0) G.deck.splice(d, 1); } else G.disc.push(name); }   // upgrades and enhancements are used up
 function playOnSite(k, sid) {   // a new operation on a site
   if (!QUIET) { SFX.op(CARDS[G.hand[k]]?.op); fx({site: sid, text: '', col: '#fff', ring: 1}); }   // each operation has its own sound
-  const name = spend(k); place(name, sid); discard(name); if (!QUIET) { UI.linkPop = {site: sid, t0: performance.now()}; camCentre(sid); }   // its new links show their × and fade; the camera centres on it
+  const name = spend(k); place(name, sid); discard(name); if (!QUIET) { UI.linkPop = {site: sid, t0: performance.now()}; camPlaced(sid); }   // its new links show their × and fade; the camera frames it with them
   log(`${name} at ${siteLabel(SITES[sid])} (${NBD[SITES[sid].nb].name}).`);
 }
 function playOnOp(k, sid, silent = false) {
@@ -1005,6 +1017,13 @@ const heatEnd = (i, b) => Math.min(RULES.heatMax, heatNext(i, b.heats[i] || 0));
 const heatWarn = (a, b) => b >= raidAt() && a < raidAt() ? ' ⚠ raids' : b >= RULES.warrantHeat && a < RULES.warrantHeat ? ' ⚠ warrants' : '';
 const pv = r => `${r.dv >= 0 ? '+' : ''}${fmt(r.dv)}${r.nb != null && Math.abs(r.h1 - r.h0) > .05 ? ` · 🔥${hv(r.h0)}→${hv(r.h1)}${heatWarn(r.h0, r.h1)}` : ''}`;
 
+const STREET = {};   // the named street a site stands on, so players can build on one they know
+function siteStreet(s) {
+  if (s.id != null && STREET[DIST + s.id] !== undefined) return STREET[DIST + s.id]; const R = window.CityMap?.roads?.(); if (!R) return '';
+  const P = STREET.R?.src === R ? STREET.R.v : (STREET.R = {src: R, v: R.filter(r => r.n).map(r => { const a = [r.p[0], r.p[1]], b = [1e9, 1e9, -1e9, -1e9]; for (let i = 2; i < r.p.length; i += 2) a.push(a[i - 2] + r.p[i], a[i - 1] + r.p[i + 1]); for (let i = 0; i < a.length; i += 2) { b[0] = Math.min(b[0], a[i]); b[1] = Math.min(b[1], a[i + 1]); b[2] = Math.max(b[2], a[i]); b[3] = Math.max(b[3], a[i + 1]); } return {n: r.n, a, b}; })}).v;
+  let best = 160, name = ''; for (const {n, a, b} of P) { if (s.x < b[0] - best || s.x > b[2] + best || s.y < b[1] - best || s.y > b[3] + best) continue;
+    for (let i = 2; i < a.length; i += 2) { const x = a[i - 2], y = a[i - 1], dx = a[i] - x, dy = a[i + 1] - y, u = Math.max(0, Math.min(1, ((s.x - x) * dx + (s.y - y) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x + dx * u - s.x, y + dy * u - s.y); if (d < best) { best = d; name = n; } } }
+  return STREET[DIST + s.id] = name; }
 function siteLabel(s) {
   if (s.kind === 'corner') return s.n || 'a street corner';
   if (s.kind === 'house') return s.a ? 'an apartment building' : 'a house';
@@ -1232,7 +1251,7 @@ const nt = (fn, ms) => { const id = setTimeout(() => { const k = NT.indexOf(id);
 const ntClear = () => { NT.splice(0).forEach(clearTimeout); };
 function nightOn(on) { if (!!UI.nightOn === on) return; UI.nightOn = on; UI.nightT0 = performance.now(); if (mapSrc() === 'pixel' && hasPixel()) try { window.CityMap?.setStageSource?.('pixel', {palette: on ? 'night' : 'day', name: pixName()}); } catch (_) {} try { window.CityMap?.invalidate?.(); } catch (_) {} /* streetlights on or off */ document.body.classList.toggle('night', on); try { SFX.night(on); } catch (_) {} try { RAIN.night(on); } catch (_) {}
   if (on && !UI.instant) { CAM.id = null; camEnd(); UI.camLock = true; const fade = $('gFade'), bb = nbBox(IDS);  // dip to dark, frame the district while hidden, then settle in
-    fade.classList.add('on'); nt(() => { const M = window.__map, top = Math.round(($('gTop').querySelector('.hud') || $('gTop')).getBoundingClientRect().bottom) + 8; window.CityMap?.setInsets?.({top, bottom: 8, left: 0}); lastIns = `${top},8,0`;  /* the night keeps the day's left margin: the count sits there */ { const v = homeView(true); if (v) camTo(null, 1, 0, true, v); }   /* straight to the night's frame while dark: no zoom out and back in */ if (M) { M.T.s = M.V.s; window.CityMap?.redraw?.(); } }, 480);
+    fade.classList.add('on'); nt(() => { const M = window.__map, top = Math.round(($('gTop').querySelector('.hud') || $('gTop')).getBoundingClientRect().bottom) + 8; window.CityMap?.setInsets?.({top, bottom: 8, left: 0}); lastIns = `${top},8,0`;  /* the night keeps the day's left margin: the count sits there */ { const v = homeView(true); if (v) { setLimits(v.s); camTo(null, 1, 0, true, v); } }   /* straight to the night's frame while dark: no zoom out and back in */ if (M) { M.T.s = M.V.s; window.CityMap?.redraw?.(); } }, 480);
     nt(() => fade.classList.remove('on'), 640); }  // margins stay as they are: changing them mid-glide forced a redraw
   if (!on) { UI.camLock = false; lastIns = ''; }  // the day's margins come back with the next render
   (window.CityMap?.redrawOverlay || window.CityMap?.redraw)?.call(window.CityMap); }
@@ -1356,11 +1375,14 @@ const wD0 = () => UI.camLock ? (NA.can() ? 1150 : 400) : WAR_D0, wDur = () => (U
 const CAM = {id: null, moving: false};
 const camEnd = () => { if (CAM.moving) { CAM.moving = false; try { window.CityMap?.endCameraMove?.(); } catch (_) {} } };
 const nbBox = ids => { const NB = window.__map?.NB(); let bb = [1e9, 1e9, -1e9, -1e9]; for (const i of [].concat(ids)) { const b = NB?.[i]?.bb; if (b) bb = [Math.min(bb[0], b[0]), Math.min(bb[1], b[1]), Math.max(bb[2], b[2]), Math.max(bb[3], b[3])]; } return bb[0] < 1e8 ? bb : null; };
+function homeSettle() {   // still on the whole-district view, but the hand or the bar has changed since: ease to the new fit
+  const a = UI.atHome; if (!a || CAM.moving || UI.camLock || UI.instant || UI.pending || !['play', 'setup'].includes(G?.phase)) return; const v = homeView(false); if (v && (Math.abs(v.s / a.s - 1) > .04 || Math.hypot(v.x - a.x, v.y - a.y) * v.s > 14)) camHome(450); }
 function camTo(bb, pad = 1.2, ms = CAM_MS, force = false, to = null) {  // eased glide of position and zoom; cancelled by the player touching the map. to = {x, y, s} overrides the fit; to.minS sets a closest-fit floor
-  const M = window.__map; if ((!bb && !to?.s) || (UI.camLock && !force)) return; if (!M || UI.instant) { if (bb) window.CityMap?.flyTo?.({bbox: bb, pad}); return; }
+  const M = window.__map; if ((!bb && !to?.s) || (UI.camLock && !force)) return; UI.atHome = null; if (!M || UI.instant) { if (bb) window.CityMap?.flyTo?.({bbox: bb, pad}); return; }
   const [t, b] = (lastIns || '0,0').split(',').map(Number), FW = Math.max(100, innerWidth - insL()), FH = Math.max(100, innerHeight - t - b);
   let s1, x1, y1; if (to?.s) ({s: s1, x: x1, y: y1} = to); else { const w = Math.max(bb[2] - bb[0], .05) * pad, h = Math.max(bb[3] - bb[1], .05) * pad; s1 = Math.max(20, Math.min(6000, Math.max(to?.minS || 0, Math.min(FW / w, FH / h)))); x1 = (bb[0] + bb[2]) / 2; y1 = (bb[1] + bb[3]) / 2; }
-  if (window.CityMap?.snapS) s1 = window.CityMap.snapS(s1) || s1;   // a pixel-art map rests only on whole-pixel zoom steps: round the target down before the glide
+  { const q = window.CityMap?.snapS?.(s1); if (q && q <= s1 * 1.001 && (!to?.s || q > s1 * .8)) s1 = q; }   // a pixel-art map rests only on whole-pixel zoom steps: round the target down before the glide
+  window.GameZooms = [window.GameZooms?.[0], s1];
   const x0 = M.V.x, y0 = M.V.y, s0 = M.V.s, t0 = performance.now(), id = {}; CAM.id = id;
   if (!CAM.moving) { CAM.moving = true; try { window.CityMap?.beginCameraMove?.(); } catch (_) {} }
   const step = now => { if (CAM.id !== id) return; const k = ms > 0 ? Math.min(1, (now - t0) / ms) : 1, e = (1 - Math.cos(Math.PI * k)) / 2;  // gentle ease in and out
@@ -1370,11 +1392,10 @@ function camTo(bb, pad = 1.2, ms = CAM_MS, force = false, to = null) {  // eased
 const camNb = (ids, pad = 1.5, ms = CAM_MS) => camTo(nbBox(ids), pad, ms);
 function camFrame(bb, {pad = 1.2, minS = 0, maxS = 900, ms = 700, avoid = null} = {}) {   // fit a box into the screen space the hand and any open panel leave free
   const M = window.__map; if (!M || !bb || UI.camLock) return; if (UI.instant) return camTo(bb, pad, 0);
-  const W = innerWidth, H = innerHeight, [t, b] = (lastIns || '0,0').split(',').map(Number), l = insL(), A = freeArea(avoid);
-  const FW = Math.max(120, A.R - A.L - 16), FH = Math.max(120, A.B - A.T - 16), w = Math.max(bb[2] - bb[0], .05) * pad, h = Math.max(bb[3] - bb[1], .05) * pad;
-  const s = Math.max(minS, Math.min(maxS, FW / w, FH / h)), X = (A.L + A.R) / 2, Y = (A.T + A.B) / 2, VCX = l + (W - l) / 2, VCY = t + (H - t - b) / 2;
-  camTo(null, 1, ms, false, {s, x: (bb[0] + bb[2]) / 2 - (X - VCX) / s, y: (bb[1] + bb[3]) / 2 + (Y - VCY) / s});
+  const c = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], w = Math.max(bb[2] - bb[0], .05) * pad / 2, h = Math.max(bb[3] - bb[1], .05) * pad / 2, P = []; for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) P.push([c[0] + i * w, c[1] + j * h]);
+  const v = fitView(P, uiBlocks([...HUD, ...HAND]).concat(avoid && !avoid.hidden ? uiBlocks([avoid.id]) : []), 10, maxS, {minS, home: nbBox(IDS)}); camTo(null, 1, ms, false, v);
 }
+const HUD = ['wBox', 'qBox', 'xBox', 'kBox', 'cBox', 'gConns', 'gMenu'], HAND = ['gHandWrap', 'gEnd', 'gSwap', 'gUndo', 'gPlays'];
 function freeArea(avoid) {   // the biggest clear rectangle of map: above the hand and its buttons, or beside them; then below or beside an open panel
   const W = innerWidth, H = innerHeight, t = +((lastIns || '0').split(',')[0]) || 0; let hb = null;
   for (const id of ['gHandWrap', 'gPlace', 'gEnd', 'gSwap', 'gUndo', 'gSkip']) { const e = $(id); if (!e || e.hidden || e.closest('[hidden]')) continue; const q = e.getBoundingClientRect(); if (q.width < 2 || q.height < 2 || q.top >= H) continue; hb = hb ? {L: Math.min(hb.L, q.left), T: Math.min(hb.T, q.top), R: Math.max(hb.R, q.right)} : {L: q.left, T: q.top, R: q.right}; }
@@ -1383,11 +1404,17 @@ function freeArea(avoid) {   // the biggest clear rectangle of map: above the ha
   const r = avoid && !avoid.hidden ? avoid.getBoundingClientRect() : null;
   if (r && r.width && r.right > A.L && r.left < A.R && r.bottom > A.T && r.top < A.B) { const below = {...A, T: Math.max(A.T, r.bottom + 8)}, right = {...A, L: Math.max(A.L, r.right + 8)}; A = sz(below) >= sz(right) ? below : right; }
   return A; }
-function camCentre(sid) {   // glide to what is being placed, keeping the zoom
+function camCentre(sid) {   // glide to a dot being looked at, keeping the zoom
   const M = window.__map, st = SITES[sid]; if (!M || !st || UI.instant) return; const x = st.x / 1000, y = st.y / 1000, e = 1 / M.V.s;
-  requestAnimationFrame(() => {   // next frame: once placing has closed the site list, the free space is measured as it will be
-    const p = screenOf(x, y), A = freeArea($('gChoose')), m = 40; if (p && p.x > A.L + m && p.x < A.R - m && p.y > A.T + m && p.y < A.B - m) return;   // already in clear view: the map stays put under the player's finger
-    camFrame([x - e, y - e, x + e, y + e], {minS: M.V.s, maxS: M.V.s, ms: 450, avoid: $('gChoose')}); });
+  requestAnimationFrame(() => { if (!inClear([[x, y]], $('gChoose'))) camFrame([x - e, y - e, x + e, y + e], {minS: M.V.s, maxS: M.V.s, ms: 450, avoid: $('gChoose')}); });
+}
+function inClear(pts, avoid, m = 34) { const A = freeArea(avoid); return pts.every(([x, y]) => { const p = screenOf(x, y); return p && p.x > A.L + m && p.x < A.R - m && p.y > A.T + m && p.y < A.B - m; }); }
+function camPlaced(sid) {   // just placed: its neighbourhood and everything it links to, in the space the hand leaves free
+  const st = SITES[sid]; if (!window.__map || !st || UI.instant) return;
+  requestAnimationFrame(() => {   // next frame: the site list has closed, so the free space is measured as it will be
+    if (!G?.ops[sid]) return; const pts = [[st.x / 1000, st.y / 1000]]; for (const l of curCalc().links) if (+l[0] === +sid || +l[1] === +sid) { const o = SITES[+l[0] === +sid ? l[1] : l[0]]; pts.push([o.x / 1000, o.y / 1000]); }
+    const bb = nbBox(st.nb).slice(); for (const [x, y] of pts) { bb[0] = Math.min(bb[0], x); bb[1] = Math.min(bb[1], y); bb[2] = Math.max(bb[2], x); bb[3] = Math.max(bb[3], y); }
+    if (!inClear(pts)) camFrame(bb, {pad: 1.12, maxS: 420 * (UI.auto || 1), ms: 600}); });
 }
 function camLine(sid) {   // a tapped operation: frame every site on its line (all operations linked to it, directly or through others)
   const L = curCalc().links, seen = new Set([+sid]), q = [+sid];
@@ -1396,17 +1423,36 @@ function camLine(sid) {   // a tapped operation: frame every site on its line (a
   const c = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], half = Math.max(bb[2] - bb[0], bb[3] - bb[1], .35) / 2;   // at least a few blocks around a lone operation
   camFrame([c[0] - half, c[1] - half, c[0] + half, c[1] + half], {pad: 1.5, maxS: 700 * (UI.auto || 1)});
 }
-function homeView(night) {  /* the whole district, centred, a little past full screen height; by night closer still, on the operations */
-  const M = window.__map, d = nbBox(IDS); if (!M || !d) return null; const W = innerWidth, H = innerHeight, [t, b] = (lastIns || '0,0').split(',').map(Number), l = insL();
-  const dw = d[2] - d[0], dh = d[3] - d[1], s = H / dh * (night ? 1.25 : 1.12);   // full height and a little more: the top and bottom clip, so the district fills the screen
-  const cxs = W / 2, VCX = l + (W - l) / 2, VCY = t + (H - t - b) / 2;
-  let cx = (d[0] + d[2]) / 2, cy = (d[1] + d[3]) / 2;
-  if (night) {   // by night a little closer (the district's empty corners crop away), centred on the operations, never past the district's edges
-    const P = [...Object.values(G.ops), ...Object.values(G.rops || {})].map(o => SITES[o.site]).filter(Boolean), cl = (v, a, z) => a > z ? (a + z) / 2 : Math.max(a, Math.min(z, v)), hw = W / 2 / s, hh = H / 2 / s;
-    if (P.length) { const xs = P.map(p => p.x / 1000), ys = P.map(p => p.y / 1000); cx = (Math.min(...xs) + Math.max(...xs)) / 2; cy = (Math.min(...ys) + Math.max(...ys)) / 2; }
-    cx = cl(cx, d[0] + hw, d[2] - hw); cy = cl(cy, d[1] + hh, d[3] - hh); }
-  return {s, x: cx - (cxs - VCX) / s, y: cy + (H / 2 - VCY) / s}; }
-const camHome = (ms = CAM_MS, night = !!UI.nightOn) => { const v = homeView(night); if (v) camTo(null, 1, ms, night, v); };
+function uiBlocks(ids) {   // the parts of the screen the interface covers
+  const out = []; for (const id of ids) { const e = $(id); if (!e || e.hidden || e.closest('[hidden]')) continue; const q = e.getBoundingClientRect(); if (q.width > 2 && q.height > 2 && q.top < innerHeight && q.left < innerWidth) out.push([q.left - 6, q.top - 6, q.right + 6, q.bottom + 6]); } return out; }
+let HOODPT = null;   // points that stand for each neighbourhood: its centre and its outline drawn in towards it, so small clips at the edge are allowed but no neighbourhood hides
+function hoodPoints() {
+  const NB = window.__map?.NB(), key = DIST; if (HOODPT?.key === key) return HOODPT.v; if (!NB) return []; const v = [], ar = IDS.map(i => NB[i]?.a || 0).sort((a, b) => a - b), med = ar[ar.length >> 1] || 1;
+  for (const i of IDS) { const n = NB[i]; if (!n) continue; const c = [n.lx, n.ly], k = .6 * Math.min(1, Math.sqrt(2 * med / (n.a || med))), b = n.bb; v.push(c);
+    for (const [x, y] of [[b[0], c[1]], [b[2], c[1]], [c[0], b[1]], [c[0], b[3]]]) v.push([c[0] + (x - c[0]) * k, c[1] + (y - c[1]) * k]); }
+  HOODPT = {key, v}; return v; }
+const FIT = {key: '', v: null};
+function fitView(pts, blocks, top, maxS, {minS = 0, home = null} = {}) {   // the closest view that keeps every point on screen and clear of the interface, as near the middle of the free space as it can sit
+  const W = innerWidth, H = innerHeight, [t, b] = (lastIns || '0,0').split(',').map(Number), l = insL(), M = 12, key = [W, H, lastIns, top, maxS | 0, minS | 0, !!home, DIST, pts.length, pts.flat().map(v => v.toFixed(2)).join(), blocks.flat().map(v => Math.round(v / 12)).join()].join('|'); if (FIT.key === key) return FIT.v;
+  let bb = [1e9, 1e9, -1e9, -1e9]; for (const [x, y] of pts) { bb[0] = Math.min(bb[0], x); bb[1] = Math.min(bb[1], y); bb[2] = Math.max(bb[2], x); bb[3] = Math.max(bb[3], y); }
+  const bw = Math.max(.2, bb[2] - bb[0]), bh = Math.max(.2, bb[3] - bb[1]), hit = (x, y) => x < M || x > W - M || y < top || y > H - M || blocks.some(q => x > q[0] && x < q[2] && y > q[1] && y < q[3]);
+  let fx = 0, fy = 0, fn = 0; for (let i = 0; i < 24; i++) for (let j = 0; j < 14; j++) { const x = W * (i + .5) / 24, y = H * (j + .5) / 14; if (!hit(x, y)) { fx += x; fy += y; fn++; } } fx = fn ? fx / fn : W / 2; fy = fn ? fy / fn : H / 2;
+  const full = Math.min(maxS, (W - 2 * M) / bw, (H - top - M) / bh), steps = (window.CityMap?.zoomSteps?.() || []).filter(v => v <= full).sort((p, q) => q - p), free = Array.from({length: 24}, (_, k) => full * Math.pow(.96, k));
+  if (minS) { free.length = 0; free.push(Math.min(maxS, minS)); steps.length = 0; }
+  const want = s => { if (!home) return [fx, fy]; const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2, cl = (v, a, z) => a > z ? (a + z) / 2 : Math.max(a, Math.min(z, v));   // near the district's edge, lean in rather than show the dark outside
+    const L = cl(cx - fx / s, home[0] - .15, home[2] + .15 - W / s), T = cl(cy + fy / s, home[1] - .15 + H / s, home[3] + .15); return [(cx - L) * s, (T - cy) * s]; };
+  let best = null; const tryS = s => { const [ax, ay] = want(s); const w = bw * s, h = bh * s, x0 = M, x1 = W - M - w, y0 = top, y1 = H - M - h; let r = null; if (x1 < x0 - .5 || y1 < y0 - .5) return null;
+    for (let i = 0; i <= 18; i++) for (let j = 0; j <= 14; j++) { const ox = x0 + Math.max(0, x1 - x0) * i / 18, oy = y0 + Math.max(0, y1 - y0) * j / 14, d = Math.hypot(ox + w / 2 - ax, oy + h / 2 - ay); if (r && d >= r.d) continue; let ok = true; for (const [x, y] of pts) if (hit(ox + (x - bb[0]) * s, oy + (bb[3] - y) * s)) { ok = false; break; } if (ok) r = {d, ox, oy, s}; }
+    return r; };
+  const first = a => { for (const v of a) { const r = tryS(v); if (r) return r; } return null; }, any = first(free), step = any && first(steps.filter(v => v > any.s * .85 && v <= any.s * 1.06)); best = step || any;   // a whole-pixel zoom step when one is close, else exactly what fits
+  if (!best) { const s = minS || full * .5; best = {s, ox: fx - bw * s / 2, oy: fy - bh * s / 2}; }
+  const VCX = l + (W - l) / 2, VCY = t + (H - t - b) / 2; FIT.key = key; return FIT.v = {s: best.s, x: bb[0] + (VCX - best.ox) / best.s, y: bb[3] - (VCY - best.oy) / best.s}; }
+function homeView(night) {  /* the whole district as large as it goes with every neighbourhood clear of the hand and the bar; by night a little closer, on the operations, beside the count */
+  const M = window.__map; if (!M || !nbBox(IDS)) return null; const hud = uiBlocks(HUD), top = 10;
+  if (!night) return fitView(hoodPoints(), hud.concat(uiBlocks(['gHint', ...HAND])), top, 400);
+  const z = UI.scale || 1, count = [0, innerHeight * .2, 190 * z, innerHeight * .8], P = [...Object.values(G.ops), ...Object.values(G.rops || {})].map(o => SITES[o.site]).filter(Boolean).map(p => [p.x / 1000, p.y / 1000]), day = fitView(hoodPoints(), hud.concat([count]), top, 400);
+  return P.length ? fitView(P.concat(held().map(i => [NBD[i].c[0] / 1000, NBD[i].c[1] / 1000])), hud.concat([count]), top + 24, day.s * 1.3) : day; }
+const camHome = (ms = CAM_MS, night = !!UI.nightOn) => { const v = homeView(night); if (!v) return; if (typeof setLimits === 'function') setLimits(v.s); window.GameZooms = [v.s]; camTo(null, 1, ms, night, v); UI.atHome = night ? null : v; };
 function nightCam(ids) {  // at night: zoom 50% closer than the district view, centred on the hoods in play
   const d = nbBox(IDS), h = nbBox(ids); if (!d || !h || UI.instant) return false;
   const cx = (h[0] + h[2]) / 2, cy = (h[1] + h[3]) / 2, w = (d[2] - d[0]) / 3, hh = (d[3] - d[1]) / 3;
@@ -1414,7 +1460,7 @@ function nightCam(ids) {  // at night: zoom 50% closer than the district view, c
 const nightBack = () => { if (UI.instant) return 0; camHome(CAM_MS, true); return CAM_MS; };
 function threatCam() { const it = G.intents[G.round]; if (!it || it.kind === 'Quiet' || it.cancelled || it.nb == null) return 0; return nightCam(it.nb) ? CAM_MS : 0; }
 function warCam([i, j]) { if (G.nb[i].owner !== 'me' || G.nb[j].owner !== 'oc') return 0; return nightCam([i, j]) ? CAM_MS : 0; }
-addEventListener('pointerdown', e => { if (e.target?.id === 'c') { CAM.id = null; camEnd(); } }, true); addEventListener('wheel', () => { CAM.id = null; camEnd(); }, {capture: true, passive: true});
+addEventListener('pointerdown', e => { if (e.target?.id === 'c') { CAM.id = null; UI.atHome = null; camEnd(); } }, true); addEventListener('wheel', () => { UI.atHome = null; CAM.id = null; camEnd(); }, {capture: true, passive: true});
 function viewBox() { const M = window.__map; if (!M) return null; const [t, b] = (lastIns || '0,0').split(',').map(Number), w = (innerWidth - insL()) / 2 / M.V.s, h = (innerHeight - t - b) / 2 / M.V.s; return [M.V.x - w, M.V.y - h, M.V.x + w, M.V.y + h]; }
 function moveFx(it) {  // an opponent move sweeps onto the map before it lands
   if (!it || it.kind === 'Quiet' || it.cancelled || it.nb == null) return;
@@ -1447,7 +1493,7 @@ function warText(t) {   // the boss-week chip's breakdown: both totals, the chan
     + ` ${RV().The} ${Math.round(t.them)}: ${t.nOc} neighbourhoods ${Math.round(t.turf)} · their crews ${Math.round(t.army)} · attack ${Math.round(t.atk)}.`
     + `<br><span class="ok">Win: ${s.theirs.length ? nm(s.theirs) + ', ' : ''}loot ${fmt(s.loot)} and ${RT.war.stacks} stacks.</span> <span class="bad">Lose: your operations in ${nm(s.mine) || 'your weakest turf'} drop a level, and any left empty go to them.</span>`;
 }
-const WINTER_WEEK = 13;   // art chat's suggestion, not decided
+const WINTER_WEEK = 13;   // the late season, snow or overcast (CITY.late), in every city: Daniel, Dec 23
 function winterSync() {   // week 13 brings the first snow; loading a later week, or starting again, changes season without the show
   const W = window.WinterArt; if (!W || G.phase !== 'play') return; const win = G.week >= WINTER_WEEK, last = UI.lastWeek; UI.lastWeek = G.week; if (win === W.on) return;
   const show = win && !UI.nightOn && !UI.instant && last === G.week - 1; W.sync(win ? 'winter' : 'summer', show); try { RAIN.season(); } catch (_) {} }
@@ -1489,13 +1535,14 @@ function render() {
   // the hand stays put between taps (Balatro-style): rebuild only when the cards themselves change, otherwise just update classes
   const h = $('gHand'), hkey = G.phase + '|' + G.hand.join('|') + '|' + Math.round(($('gHand').clientWidth || 0) / 40), reuse = G.phase === 'play' && UI.handKey === hkey && h.children.length === G.hand.length && h.querySelector('.card');
   if (!reuse) h.innerHTML = ''; UI.handKey = hkey;
-  const cw = 106 * (UI.cz || 1), nH = G.hand.length, availH = (parseFloat(getComputedStyle($('gHandWrap')).maxWidth) || h.clientWidth || 360) - 26,  /* the hand's widest, so it hugs the corner when it's short */ strip = false, ovH = nH > 1 ? Math.max(0, (nH * cw - availH) / (nH - 1)) : 0; h.classList.toggle('strip', strip);  /* the hand always fans to fit */
+  const cw = 106 * (UI.cz || 1), nH = G.hand.length; $('gBottom').style.setProperty('--hx', innerHeight < 520 ? Math.max(0, nH - 5) * 30 + (innerWidth < 800 ? 50 : 0) + 'px' : '0px');   // on a phone a fuller hand spreads a little wider, so every name still shows
+  const availH = (parseFloat(getComputedStyle($('gHandWrap')).maxWidth) || h.clientWidth || 360) - 26,  /* the hand's widest, so it hugs the corner when it's short */ strip = false, ovH = nH > 1 ? Math.max(0, (nH * cw - availH) / (nH - 1)) : 0; h.classList.toggle('strip', strip);  /* the hand always fans to fit */
   G.hand.forEach((name, k) => {
     const el = reuse ? h.children[k] : document.createElement('button');
     const handTarget = UI.sel !== null && UI.sel !== k && ((CARDS[G.hand[UI.sel]].tgt === 'cost' && CARDS[name].cls === 'cost') || (G.hand[UI.sel] === 'Informant' && CARDS[name].cls === 'move'));
     el.className = 'card' + (CARDS[name].cls === 'cost' ? ' costc' : '') + (UI.sel === k ? ' sel' : '') + (UI.swapMode ? (UI.swapSel.includes(k) ? ' swp' : ' swc') : '') + (UI.flipIn?.includes(k) ? ' flip' : '') + (canPlay(k) || handTarget ? '' : ' off') + (CARDS[name].cls === 'cost' ? ' cost' : '') + (handTarget ? ' tg' : '');
     el.style.zIndex = UI.sel === k ? 50 : k; if (reuse) return;
-    { const off = strip ? 0 : k - (nH - 1) / 2; el.style.marginLeft = k ? `${(6 - ovH) / (UI.cz || 1)}px` : "0"; el.style.setProperty('--rot', `${(off * 2.4).toFixed(2)}deg`); el.style.setProperty('--dy', `${(off * off * 1.6).toFixed(1)}px`); }
+    { const off = strip ? 0 : k - (nH - 1) / 2; el.style.marginLeft = k ? `${(6 - ovH) / (UI.cz || 1)}px` : "0"; el.style.setProperty('--rot', `${(off * 2.4).toFixed(2)}deg`); el.style.setProperty('--dy', `${(off * off * 1.6).toFixed(1)}px`); const vis = k < nH - 1 ? (cw - ovH) / (UI.cz || 1) : 106; el.classList.toggle('tuck', vis < 88); el.style.setProperty('--vis', Math.max(20, vis - 11).toFixed(0) + 'px'); }   // the part of the card the next one leaves showing
     el.style.setProperty('--tc', cardCol(name)); el.innerHTML = cardHTML(name, '', true); el.onclick = () => { if (UI.noClick) { UI.noClick = false; return; } clickCard(k); }; el.onpointerdown = e => dragStart(e, k, el); el.oncontextmenu = e => e.preventDefault();
     el.onpointerenter = e => { if (e.pointerType === 'mouse' && !UI.drag) { clearTimeout(UI.holdT); UI.holdT = setTimeout(() => holdShow(k), 380); } }; el.onpointerleave = e => { if (e.pointerType === 'mouse') holdHide(); }; h.appendChild(el);
   });
@@ -1523,11 +1570,13 @@ function render() {
   if (G.phase === 'play' && !G.night && !UI.instant && UI.framedWeek !== G.week) { UI.framedWeek = G.week; setTimeout(() => { if (!UI.camLock) camHome(600); }, 50); }  /* each turn opens on the whole district, beside the hand */
   $('gPhone').classList.toggle('away', !!(UI.pending || UI.inspect));  /* the Boss's text steps aside for the site list and panels in the same corner */
   renderHint(); renderInfo(); renderChooser(); renderCardTip(); renderPeek(); 
-  const R = document.documentElement.style; R.setProperty('--gb', $('gBottom').offsetHeight + 'px'); R.setProperty('--gt', $('gTop').offsetHeight + 'px'); R.setProperty('--gs', ([$('gInfo'), $('gChoose')].find(x => !x.hidden)?.offsetHeight || 0) + 'px'); syncInsets();
+  const R = document.documentElement.style; R.setProperty('--gb', $('gBottom').offsetHeight + 'px'); R.setProperty('--gt', $('gTop').offsetHeight + 'px'); R.setProperty('--gs', ([$('gInfo'), $('gChoose')].find(x => !x.hidden)?.offsetHeight || 0) + 'px'); syncInsets(); clearTimeout(UI.settleT); UI.settleT = setTimeout(homeSettle, 120);
   window.CityMap?.redraw?.();
 }
+const SITEKIND = s => s.kind === 'house' ? (s.a ? 'Apartments' : 'House') : s.kind === 'industrial' ? (s.b === 'industrial' || s.b === 'warehouse' ? 'Industrial' : 'Commercial') : 'Store';
+const siteTitle = s => s.kind === 'corner' ? siteLabel(s) : siteStreet(s) || siteLabel(s);   // the street comes first: players look for the ones they know
 function siteNote(st) {
-  const bits = [];
+  const bits = [siteStreet(st) && st.kind !== 'corner' ? st.n || SITEKIND(st) : ''].filter(Boolean);
   if (st.main) bits.push('main road');
   const tier = Rules.SITE[st.id]?.tier, bonus = RT.siteStreet[tier] || 0;
   if (tier === 'prime') bits.push('prime front'); else if (tier === 'busy') bits.push('busy block');
@@ -1545,8 +1594,8 @@ function renderChooser() {
   const name = G.hand[UI.pending.k];
   box.innerHTML = `<b>Choose a site for ${nameOf(name)} in ${NBD[UI.pending.nb].name}</b>` + UI.pending.sites.map((sid, r) => {
     const st = SITES[sid];
-    return `<button data-site="${sid}"><i>${r + 1}</i><span>${siteLabel(st)}<em>${siteNote(st)}</em></span><b>${iconize(UI.siteOpts?.[sid] || '')}</b></button>`; }).join('')
-    + (UI.pick != null ? `<button data-site="${UI.pick}" class="picked"><i>✓</i><span>${siteLabel(SITES[UI.pick])}<em>${siteNote(SITES[UI.pick])} · tap again to place</em></span><b>${iconize(UI.siteOpts?.[UI.pick] || '')}</b></button>`
+    return `<button data-site="${sid}"><i>${r + 1}</i><span>${siteTitle(st)}<em>${siteNote(st)}</em></span><b>${iconize(UI.siteOpts?.[sid] || '')}</b></button>`; }).join('')
+    + (UI.pick != null ? `<button data-site="${UI.pick}" class="picked"><i>✓</i><span>${siteTitle(SITES[UI.pick])}<em>${siteNote(SITES[UI.pick])} · tap again to place</em></span><b>${iconize(UI.siteOpts?.[UI.pick] || '')}</b></button>`
        : UI.pending.more.length ? `<p class="more">+${UI.pending.more.length} more · tap a dot on the map</p>` : '');
   box.querySelectorAll('[data-site]').forEach(b => b.onclick = () => anchored(atSite(+b.dataset.site), () => GameTapSite(+b.dataset.site)));
   box.hidden = false;
@@ -1573,6 +1622,7 @@ function renderCardTip() {
   box.hidden = false; box.style.setProperty('--tc', cardCol(name)); box.style.top = box.style.bottom = box.style.right = '';
   const el = $('gHand').children[G.phase === 'setup' ? UI.peekIdx : hk]; const r = el ? el.getBoundingClientRect() : null, z = parseFloat(getComputedStyle(box).zoom) || 1, bw = box.getBoundingClientRect().width;
   box.style.left = Math.max(8, Math.min(innerWidth - bw - 8, r ? r.left + r.width / 2 - bw / 2 : 8)) / z + 'px';
+  if (box.getBoundingClientRect().top < 6) { box.style.top = 6 / z + 'px'; box.style.bottom = 'auto'; }   // a small screen: never off the top
 }
 function renderHint() {
   let t = '';
@@ -1978,20 +2028,21 @@ const RAIN = (() => {
     wanderT = setTimeout(wander, rr(10000, 30000));
   }
   function rainOn() { clearTimeout(offT); if (!eng.on) { eng.start(); wander(); } }
-  const winterOn = () => { try { return !!window.WinterArt?.on; } catch (e) { return false; } };
+  const dull = () => { try { return !!window.WinterArt?.on && window.WinterArt.kind === 'overcast'; } catch (e) { return false; } };   // an overcast late season keeps the rain, not the prairie wind
+  const winterOn = () => { try { return !!window.WinterArt?.on && !dull(); } catch (e) { return false; } };
   function toWinter(lvl, sec) {  // the winter wind in place of the rain bed; the rain engine stops so it costs nothing
     clearTimeout(winterOff); if (eng.on) { eng.mix(0, 1.5); clearTimeout(offT); offT = setTimeout(() => { if (winterOn() && enabled && eng.on) eng.stop(.2); }, 3000); }
     if (day) day.winter(true); wint.start(); wint.mix(1, sec); wint.set(lvl, sec); }
   function toSummer() { if (day) day.winter(false); if (wint && wint.on) { wint.mix(0, 3); clearTimeout(winterOff); winterOff = setTimeout(() => { if (!winterOn()) wint.stop(.2); }, 4000); } }
   const liveW = () => ready && enabled && !!wint && wint.on;   // live() asks about the rain engine, which is stopped in winter
-  function listenArt() { try { window.WinterArt?.listen?.((n, d = {}) => { if (!liveW()) return;
+  function listenArt() { try { window.WinterArt?.listen?.((n, d = {}) => { if (dull()) { if (n === 'dayGust' && !night && live()) { eng.set(T.dayHi, 2); surgeT = performance.now() + (d.len || 9000) - 2500; } return; } if (!liveW()) return;
       if (n === 'dayGust') { if (!night) wint.gust(.38, .2, (d.len || 4200) / 1000 * .9); }
       else if (n === 'snowStart') { wint.mix(1, .8); wint.snow('start', d); } else if (n === 'snowSweep') wint.snow('sweep', d); else if (n === 'snowEnd') wint.snow('end', d); }); } catch (e) {} }
   function morning() {  // clear after a calm night; drizzle lingers after a hot one
     if (winterOn() && wint) { peak = 0; if (day) day.set({wind: 0, traffic: .45, birds: .5}, 6); toWinter(T.winterDay, 6); return; }
     toSummer();
     clear = clamp((T.clearAt - peak) / T.clearSpan, 0, 1);
-    const wet = clear > .9 ? 0 : 1 - clear;
+    const wet = Math.max(dull() ? .45 : 0, clear > .9 ? 0 : 1 - clear);
     if (day) day.set({wind: T.dayWind + T.dayWindGrey * (1 - clear), traffic: 1, birds: Math.pow(clear, 1.5)}, 6);
     if (wet > 0) { rainOn(); eng.mix(.35 + .65 * wet, 6); level = T.dayMid; eng.set(level, T.settle); }
     else if (eng.on) { eng.mix(0, 6); clearTimeout(offT); offT = setTimeout(() => { if (!night && enabled) eng.stop(.2); }, T.offAfter * 1000); }
@@ -2440,11 +2491,10 @@ addEventListener('pointermove', e => {
   if (v !== UI.hover) { UI.hover = v; renderPeek(); }
 });
 /* ---------- input ---------- */
-function focusSame(name) {  // light up operations of the same card, zoom out to include them and the targets
-  const c = CARDS[name]; if (!c || !window.__map) return; const same = Object.values(G.ops).filter(o => o.card === name).map(o => SITES[o.site]), t = targetsFor(name);
-  const pts = same.map(s => [s.x / 1000, s.y / 1000]).concat(t.nbs.map(i => [NBD[i].c[0] / 1000, NBD[i].c[1] / 1000])).concat((t.ops || []).map(sid => [SITES[sid].x / 1000, SITES[sid].y / 1000]));
-  if (pts.length < 2) return; const vb = viewBox(); if (vb && pts.every(([x, y]) => x > vb[0] && x < vb[2] && y > vb[1] && y < vb[3])) return;
-  const bb = pts.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [1e9, 1e9, -1e9, -1e9]); camTo([bb[0] - .25, bb[1] - .25, bb[2] + .25, bb[3] + .25], 1.05, 700);
+function focusSame(name) {  // a card picked up: if any of its targets, or operations of the same card, are out of clear view, show the whole district
+  const c = CARDS[name]; if (!c || !window.__map) return; const t = targetsFor(name), at = s => [SITES[s].x / 1000, SITES[s].y / 1000];
+  const pts = Object.values(G.ops).filter(o => o.card === name).map(o => at(o.site)).concat(t.nbs.map(i => [NBD[i].c[0] / 1000, NBD[i].c[1] / 1000]), (t.ops || []).map(at), (t.rops || []).map(at));
+  if (pts.length && !inClear(pts, null, 20)) camHome(600);
 }
 function clickCard(k) {
   if (!G || G.phase !== 'play') return;
@@ -2664,7 +2714,7 @@ const TITLE_DATA = {
   exits: [[[25,138],[-295,150]],[[290,123],[610,129]],[[169,278],[188,598]],[[169,278],[91,589]],[[166,18],[309,-268]]],   // highways leaving town
   glyphs: {"A":[".##.","#..#","####","#..#","#..#"],"B":["###.","#..#","####","#..#","###."],"C":[".##.","#..#","#...","#..#",".##."],"D":["###.","#..#","#..#","#..#","###."],"E":["###","#..","###","#..","###"],"F":["###","#..","###","#..","#.."],"G":[".###","#...","#.##","#..#",".##."],"H":["#..#","#..#","####","#..#","#..#"],"I":["#","#","#","#","#"],"J":["...#","...#","...#","#..#",".##."],"K":["#..#","#.#.","##..","#.#.","#..#"],"L":["#..","#..","#..","#..","###"],"M":["#...#","##.##","#.#.#","#...#","#...#"],"N":["#...#","##..#","#.#.#","#..##","#...#"],"O":[".##.","#..#","#..#","#..#",".##."],"P":["###.","#..#","###.","#...","#..."],"Q":[".##.","#..#","#..#","#..#",".##."],"R":["###.","#..#","###.","#.#.","#..#"],"S":[".###","#...",".##.","...#","###."],"T":["###",".#.",".#.",".#.",".#."],"U":["#..#","#..#","#..#","#..#",".##."],"V":["#...#","#...#",".#.#.",".#.#.","..#.."],"W":["#...#","#.#.#","#.#.#","#.#.#",".#.#."],"X":["#...#",".#.#.","..#..",".#.#.","#...#"],"Y":["#...#",".#.#.","..#..","..#..","..#.."],"Z":["###","..#",".#.","#..","###"],"0":[".##.","#..#","#..#","#..#",".##."],"1":["##.",".#.",".#.",".#.","###"],"2":["###.","...#",".##.","#...","####"],"3":["###.","...#",".##.","...#","###."],"4":["#.#.","#.#.","####","..#.","..#."],"5":["####","#...","###.","...#","###."],"6":[".##.","#...","###.","#..#",".##."],"7":["####","...#","..#.",".#..",".#.."],"8":[".##.","#..#",".##.","#..#",".##."],"9":[".##.","#..#",".###","...#",".##."],".":[".",".",".",".","#"],"-":["...","...","###","...","..."],"'":["#","#",".",".","."]}};   // Silkscreen capitals, for the logo
 /* ---- screens: modals: results, shop, game over, help, deck, start screen ---- */
-const modal = (html, cls = '') => { $('gMbox').className = cls; $('gMbox').innerHTML = rvn(html); $('gModal').hidden = false; };
+const modal = (html, cls = '') => { $('gMbox').className = cls; $('gMbox').style.width = ''; $('gMbox').innerHTML = rvn(html); $('gModal').hidden = false; };
 const closeModal = () => { if (UI.under) { const u = UI.under; UI.under = null; $('gMbox').replaceChildren(...u.nodes); $('gMbox').className = u.cls; return; } $('gModal').hidden = true; };   // the menu opened over a window (the shop…): closing it goes back to that window
 UI.showResults = () => {
   if (!UI.instant && G.pendingRaids?.length && !UI.skipped) {  // the police finish the night before the ledger opens
@@ -2684,26 +2734,26 @@ function showSpoils(after) {   // the rival's cards you took: pick one for your 
   const s = G.spoils[0]; SFX.jingle?.();
   modal(`<div class="stamp ok">Spoils</div><h2>${s.why}</h2><p>Take one of ${RV().the}’s cards into your deck.</p>
     <div class="shopGrid">${s.cards.map((n, j) => `<div class="card">${cardHTML(n, `<span class="price"><button data-sp="${j}">Take it</button></span>`)}</div>`).join('')}</div>`);
-  $('gMbox').querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { const n = s.cards[+b.dataset.sp]; G.spoils.shift(); addCard(n); tip(`${nameOf(n)} joins your deck.`); closeModal(); after(); });
+  fitShop(); $('gMbox').querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { const n = s.cards[+b.dataset.sp]; G.spoils.shift(); addCard(n); tip(`${nameOf(n)} joins your deck.`); closeModal(); after(); });
 }
 UI.toShop0 = () => { G.rerollN = 0; rollShop(); G.phase = 'shop'; UI.showShop(); };
 UI.showShop = () => {
   const costs = [], rc = rerollCost(), hn = hotNb(), payOk = !(G.cash < payoffCost() || hn == null || G.nb[hn].heat < .5 || G.payoffWeek === G.week);
   const news = UI.newsWeek === G.week && UI.news?.length ? `<div class="news">${UI.news.slice(0, 4).map(x => `<div>${x}</div>`).join('')}</div>` : '';
-  modal(`<div class="shopTop"><span class="cash">${stk(G.cash)}</span><span class="meta">${svg('cards')}${G.deck.length} · ${svg('slots')}${G.conns.length}/${connSlots()}</span><button class="galt rr" id="gReroll" ${G.cash < rc ? 'disabled' : ''} aria-label="Reroll">↻ ${stk(rc)}</button></div>${news}
+  modal(`<div class="shopTop"><span class="cash">${stk(G.cash)}</span><span class="meta">${svg('cards')}${G.deck.length} · ${svg('slots')}${G.conns.length}/${connSlots()}</span><button class="galt po" id="gPayoff" ${payOk ? '' : 'disabled'} aria-label="Pay off a contact">${svg('badge')}${svg('flame', 'fl')}−3${hn != null ? ` <small>${NBD[hn].name}</small>` : ''} ${stk(payoffCost())}</button><button class="galt rr" id="gReroll" ${G.cash < rc ? 'disabled' : ''} aria-label="Reroll">↻ ${stk(rc)}</button></div>${news}
     <div class="shopGrid">${G.shop.map((o, n) => `<div class="card${o.sold ? ' sold' : ''}${o.rival ? ' rv' : ''}" data-card="${o.name}">${o.rival ? `<span class="rvtag">${RV().short}</span>` : ''}${cardHTML(o.name, `<span class="price"><b class="gold">${stk(priceOf(o.name))}</b><button data-buy="${n}" ${o.sold || G.cash < priceOf(o.name) ? 'disabled' : ''}>${o.sold ? 'Got' : 'Buy'}</button></span>`, true)}</div>`).join('')}</div>
-    <div class="svc"><button class="galt" id="gPayoff" ${payOk ? '' : 'disabled'} aria-label="Pay off a contact">${svg('badge')}${svg('flame', 'fl')}−3${hn != null ? ` <small>${NBD[hn].name}</small>` : ''} ${stk(payoffCost())}</button>${costs.map(x => `<button class="galt" data-rm="${x}" ${G.cash < removeCost() ? 'disabled' : ''} aria-label="Drop ${x}">✕ ${x} ${stk(removeCost())}</button>`).join('')}</div>
+    ${costs.length ? `<div class="svc">` : ''}${costs.map(x => `<button class="galt" data-rm="${x}" ${G.cash < removeCost() ? 'disabled' : ''} aria-label="Drop ${x}">✕ ${x} ${stk(removeCost())}</button>`).join('')}${costs.length ? '</div>' : ''}
     <button class="gbig" id="gNext">Week ${G.week + 1} ▶</button>`, 'shop');
   $('gMbox').querySelectorAll('[data-buy]').forEach(b => b.onclick = () => UI.buy(+b.dataset.buy));
   $('gMbox').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { if (G.cash < removeCost()) return; G.cash -= removeCost(); const x = b.dataset.rm; G.deck.splice(G.deck.indexOf(x), 1); for (const p of [G.disc, G.draw]) { const d = p.indexOf(x); if (d >= 0) { p.splice(d, 1); break; } } UI.showShop(); });
   $('gReroll').onclick = UI.reroll; $('gPayoff').onclick = UI.payoff; $('gNext').onclick = UI.next;
   shopHold(); fitShop();
 };
-function fitShop() {   // the whole row on screen: cards shrink rather than scroll, so the rival's card is never hidden off the edge
-  const g = $('gMbox').querySelector('.shopGrid'); if (!g) return; const cfs = [...g.children]; if (!cfs.length) return;
-  cfs.forEach(c => c.style.zoom = ''); for (let n = 0; n < 2; n++) { const over = g.scrollWidth / Math.max(1, g.clientWidth); if (over <= 1.01) break; const z = (parseFloat(cfs[0].style.zoom) || 1) / over * .97; cfs.forEach(c => c.style.zoom = z.toFixed(3)); }
-}
-addEventListener('resize', () => { if (!$('gModal').hidden && $('gMbox').classList.contains('shop')) fitShop(); });
+function fitShop() {   // cards as large as the window allows, the whole row on screen: never scrolled, so the rival's card is never hidden off the edge
+  const box = $('gMbox'), g = box.querySelector('.shopGrid'), n = g?.children.length; if (!n) return; const ui = parseFloat(getComputedStyle(box).zoom) || 1, shop = box.classList.contains('shop'), gap = innerHeight < 520 ? 7 : 12;
+  const W = shop ? Math.min(innerWidth - 16, 1240 * ui) / ui - 28 : box.clientWidth - 40, other = [...box.children].filter(x => x !== g).reduce((a, x) => a + x.getBoundingClientRect().height / ui + 9, 0), H = (innerHeight - 24) / ui - 28 - other - (innerHeight < 520 ? 48 : 56);
+  const z = Math.max(.7, Math.min(2, (W - gap * (n - 1) - 8) / n / 100, H / 140)); g.style.gap = gap + 'px'; g.style.setProperty('--sz', z.toFixed(3)); if (shop) box.style.width = Math.ceil(Math.max(560, n * 100 * z + gap * (n - 1) + 40)) + 'px'; else box.style.width = ''; }
+addEventListener('resize', () => { if (!$('gModal').hidden && $('gMbox').querySelector('.shopGrid')) fitShop(); });
 function shopHold() {  // hold a shop card to read all of it, like the hand
   const box = $('gCard'); let tm = 0;
   const hide = () => { clearTimeout(tm); box.hidden = true; box.classList.remove('over'); };
@@ -2949,6 +2999,68 @@ const WINTER = (() => {
   return {night, gust, sync, wind, listen(fn) { S.hook = fn; }, T: T0, get on() { return S.season === 'winter'; }, get season() { return S.season; }, get turning() { return !!S.turn; }, preload(list) { list.forEach(u => { const i = new Image(); i.src = u; }); }};
 })();
 window.WinterArt = WINTER;
+/* ---- overcast weather (from the art chat): fine drizzle and drifting mist for towns that rarely see snow, and the change of season.
+   Takes the snow's place in its own slot, with the same calls as WINTER, so the game talks to either one the same way:
+   night(g, W, H, dpr, T, k)   drizzle and mist over the night map. k 0 to 1: how wet the night is
+   gust(kind, ms)              always false: big moments keep the storm, rain and lightning they have today
+   sync(season, animate)       'summer' or 'winter' (the late season). animate rolls the first mist across
+   In the day a shower passes now and then, and costs nothing in between. Math.random is never used, so no game dice are touched. ---- */
+const OVERCAST = (() => {
+  const CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches, BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const T0 = {dayGap: 15, dayLen: 9, dayK: .4, rise: 1000, sweep: 3600, settle: 1600, cell: 2};   // seconds between showers, how long one lasts, how wet; the change of season in ms
+  const hash = n => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+  const low = () => { try { return QUALITY.low; } catch (_) { return false; } }, mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
+  const S = {season: 'summer', turn: null, cv: null, raf: 0, dayT: 0, tile: {}, hook: null}, hook = (n, d) => { try { S.hook && S.hook(n, d); } catch (_) {} };
+  const wind = t => .5 + .16 * Math.sin(t * .37) + .1 * Math.sin(t * .9 + 1), unit = dpr => Math.max(1, Math.round(1.5 * dpr)) / dpr;
+  const n2 = (x, y, w, h, s) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, e = y - j, u = f * f * (3 - 2 * f), v = e * e * (3 - 2 * e), q = (a, b) => hash(((a % w + w) % w) * 71 + ((b % h + h) % h) * 1301 + s); return (q(i, j) * (1 - u) + q(i + 1, j) * u) * (1 - v) + (q(i, j + 1) * (1 - u) + q(i + 1, j + 1) * u) * v; };
+
+  /* mist: one picture that repeats without a seam, long low banks in five even steps */
+  const TW = 448, TH = 224;
+  function tile(day) { if (S.tile[day]) return S.tile[day]; const c = mk(TW, TH), x = c.getContext('2d'), I = x.createImageData(TW, TH), v = I.data, C = day ? [198, 206, 210] : [96, 110, 138];
+    for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const a = n2(i / 112, j / 32, 4, 7, 1) * .58 + n2(i / 37.333, j / 14, 12, 16, 2) * .28 + n2(i / 14, j / 7, 32, 32, 3) * .14, d = Math.max(0, Math.min(1, (a - .44) * 3.1)) * 5, st = Math.floor(d) + ((d % 1) * 16 > BAYER[(j & 3) * 4 + (i & 3)] + .5 ? 1 : 0), o = (j * TW + i) * 4; v[o] = C[0]; v[o + 1] = C[1]; v[o + 2] = C[2]; v[o + 3] = st * 20; }
+    x.putImageData(I, 0, 0); return S.tile[day] = c; }
+  const cam = () => { const M = window.__map, V = M && M.V; return V ? [-V.x * V.s, V.y * V.s] : [0, 0]; };   // the mist lies on the land: it moves with the map
+  function mist(g, W, H, dpr, T, a, day) { const u = unit(dpr), t = T / 1000, c = tile(day), sm = g.imageSmoothingEnabled, ga = g.globalAlpha, [cx, cy] = cam(); g.imageSmoothingEnabled = false;
+    for (const [z, sp, al, oy] of low() || !day ? [[1.6, 9, 1, 0]] : [[2, 7, .75, 60], [1.25, 13, .6, 0]]) { const w = Math.round(TW * z) * u, h = Math.round(TH * z) * u, r = v => Math.round(v / u) * u, x0 = r(((cx + t * sp + 5 * Math.sin(t * .2)) % w + w) % w - w), y0 = r(((cy + oy) % h + h) % h - h); g.globalAlpha = Math.min(1, ga * a * al); for (let y = y0; y < H; y += h) for (let x = x0; x < W; x += w) g.drawImage(c, x, y, w, h); }
+    g.globalAlpha = ga; g.imageSmoothingEnabled = sm; }
+
+  /* drizzle: short thin strokes in three depths, almost straight down, with a tick where the near ones land */
+  function drizzle(g, W, H, dpr, T, k, day) { const u = unit(dpr), t = T / 1000, w = wind(t), q = low() ? .5 : 1, A = Math.min(1.3, W * H / 330000), r = v => Math.round(v / u) * u, base = g.globalAlpha, C = day ? '#dfe6ea' : '#a3b2cc';
+    const lay = (n, sp, len, al, seed) => { g.beginPath(); for (let i = 0; i < n; i++) { const s = sp * (.85 + .3 * hash(i + seed)), z = hash(i * 3 + seed) * (H + 60) + s * t, c = Math.floor(z / (H + 60)), y = z - c * (H + 60) - 30, x = hash(i * 7 + c * 131 + seed) * (W + 60) - 30 + y * .10 * (.6 + w), L = len * (.7 + .6 * hash(i * 5 + seed)) | 0, half = Math.ceil(L / 2);
+      g.rect(r(x), r(y), u, half * u); g.rect(r(x) - u * (w > .5 ? 1 : 0), r(y) - (L - half) * u, u, (L - half) * u); } g.globalAlpha = base * al; g.fillStyle = C; g.fill(); };
+    const n = (.45 + .85 * k) * q * A; lay(Math.round(120 * n), 230, 3, day ? .20 : .22, 11); lay(Math.round(80 * n), 340, 5, day ? .28 : .30, 501); lay(Math.round(26 * n), 480, 8, day ? .34 : .38, 907);
+    const m = Math.round(34 * n); g.beginPath(); for (let i = 0; i < m; i++) { const per = .5 + .5 * hash(i + 60), z = t / per + hash(i + 40), c = Math.floor(z), f = z - c; if (f > .36) continue; const x = r(hash(i * 23 + c * 7) * W), y = r(hash(i * 17 + c * 29) * H); if (f < .15) g.rect(x, y, u, u); else { g.rect(x - u, y - u, u, u); g.rect(x + u, y - u, u, u); } } g.globalAlpha = base * (day ? .4 : .45); g.fillStyle = C; g.fill(); g.globalAlpha = base; }
+
+  function night(g, W, H, dpr, T, k) { mist(g, W, H, dpr, CALM ? 0 : T, .85, 0); if (!CALM) drizzle(g, W, H, dpr, T, k, 0); }
+  const gust = () => false;
+
+  /* the layer above the map: only for day showers and the change of season */
+  function layer() { let c = S.cv; if (!c) { c = S.cv = mk(1, 1); c.id = 'wx'; c.setAttribute('aria-hidden', 'true'); c.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:1;pointer-events:none;display:none;image-rendering:pixelated'; (document.getElementById('c') || document.body.firstChild).after(c); }
+    const d = Math.min(3, devicePixelRatio || 1), w = Math.round(innerWidth * d), h = Math.round(innerHeight * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } c.style.display = 'block'; return {c, g: c.getContext('2d'), d, W: innerWidth, H: innerHeight}; }
+  const clear = L => { L.g.setTransform(1, 0, 0, 1, 0, 0); L.g.clearRect(0, 0, L.c.width, L.c.height); L.g.setTransform(L.d, 0, 0, L.d, 0, 0); };
+  const hide = () => { if (S.cv) { S.cv.style.display = 'none'; S.cv.style.pointerEvents = 'none'; } };
+  const busy = () => { try { return !!UI.nightOn || !G || G.phase !== 'play' || document.hidden || !document.getElementById('gCity').hidden || !document.getElementById('gModal').hidden; } catch (_) { return true; } };
+  function shower(first) { clearTimeout(S.dayT); if (S.season !== 'winter' || CALM) return; S.dayT = setTimeout(() => { if (busy() || S.turn || low()) return shower(); const t0 = performance.now(), len = T0.dayLen * 1000; let lt = 0; hook('dayGust', {len});
+      const f = now => { if (S.turn) return; const k = (now - t0) / len; if (k >= 1 || busy()) { hide(); return shower(); } if (now - lt > 38) { lt = now; const L = layer(); clear(L); L.g.globalAlpha = Math.min(1, 4 * k, 4 * (1 - k)); mist(L.g, L.W, L.H, L.d, now, .7, 1); drizzle(L.g, L.W, L.H, L.d, now, T0.dayK, 1); L.g.globalAlpha = 1; } S.raf = requestAnimationFrame(f); }; S.raf = requestAnimationFrame(f); }, first ? 1500 : T0.dayGap * 1000 * (.7 + .6 * hash(performance.now() | 0))); }
+
+  /* the change of season: the picture on screen is held, the overcast map loads underneath, and a bank of mist rolls over and takes the colour with it. A tap skips it */
+  function turn(swap, ready, done) {
+    const src = document.getElementById('c'), end = () => { if (!S.turn) return; const sk = !!S.turn.skip; S.turn = null; hook('snowEnd', {skipped: sk}); removeEventListener('pointerdown', skip, true); hide(); shower(); done && done(); }, skip = e => { e.stopPropagation(); e.preventDefault(); if (S.turn) S.turn.skip = true; };
+    const L = layer(), old = mk(src.width, src.height), ox = old.getContext('2d'); ox.drawImage(src, 0, 0); S.turn = {}; hook('snowStart', {rise: T0.rise}); S.cv.style.pointerEvents = 'auto'; addEventListener('pointerdown', skip, true);
+    const cs = Math.max(2, Math.round(unit(L.d) * L.d) * T0.cell), nx = Math.ceil(old.width / cs), ny = Math.ceil(old.height / cs), N = nx * ny, at = new Float32Array(N);
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) at[y * nx + x] = x / nx * .62 + n2(x / 34, y / 13, 1e4, 1e4, 5) * .24 + hash(y * nx + x) * .14;   // when each block turns: left to right, soft at the edge
+    const ord = new Uint32Array(N).map((_, i) => i).sort((a, b) => at[a] - at[b]); let p = 0, t0 = performance.now(), t1 = 0; swap();
+    const f = now => { if (!S.turn) return; const A = layer(), {g, c, d, W, H} = A; if (!t1 && now - t0 > T0.rise && (ready() || now - t0 > 6000)) { t1 = now; hook('snowSweep', {sweep: T0.sweep, settle: CALM ? 0 : T0.settle}); } const e = t1 ? (now - t1) / T0.sweep : 0; if (S.turn.skip && ready()) return end();
+      while (p < N && at[ord[p]] <= (e <= 0 ? -1 : e)) { const i = ord[p++]; ox.clearRect(i % nx * cs, (i / nx | 0) * cs, cs, cs); }
+      clear(A); g.setTransform(1, 0, 0, 1, 0, 0); if (p < N) g.drawImage(old, 0, 0, c.width, c.height); g.setTransform(d, 0, 0, d, 0, 0);
+      if (!CALM) { const up = Math.min(1, (now - t0) / T0.rise), dn = t1 ? Math.max(0, 1 - Math.max(0, now - t1 - T0.sweep * .8) / (T0.settle + T0.sweep * .2)) : 1, a = Math.min(up, dn); g.globalAlpha = a; mist(g, W, H, d, now * 1.8, 1.25, 1); drizzle(g, W, H, d, now, .3 + .5 * Math.min(1, e), 1); g.globalAlpha = 1; }
+      if (t1 && now - t1 > T0.sweep + (CALM ? 0 : T0.settle)) return end(); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+  function sync(season, animate) { if (season === S.season || S.turn) return; S.season = season; const CM = window.CityMap, set = () => { try { CM.setStageSource('pixel', {season, palette: UI.nightOn ? 'night' : 'day', name: pixName()}); } catch (e) { console.error(e); } }, on = (() => { try { return mapSrc() === 'pixel' && hasPixel(); } catch (_) { return false; } })();
+    if (!on) return shower(); if (animate && season === 'winter') setTimeout(() => S.season !== 'winter' ? 0 : turn(set, () => { try { return CM.pixelInfo().season === 'winter' && CM.pixelInfo().ready; } catch (_) { return true; } }, null), 800); else { set(); shower(true); } }
+  return {kind: 'overcast', night, gust, sync, wind, shower: () => shower(true), listen(fn) { S.hook = fn; }, T: T0, get on() { return S.season === 'winter'; }, get season() { return S.season; }, get turning() { return !!S.turn; }, preload(list) { list.forEach(u => { const i = new Image(); i.src = u; }); }};
+})();
+window.WinterArt = CITY.late === 'overcast' ? OVERCAST : WINTER;   // what the late season brings in this city (city.json "late")
 /* ---- night art (from the art chat): the night and the turf wars, drawn on the map's own pixel grid.
    Overview: lights come on around each operation, windows flicker, traffic runs the main roads, the river glints, it rains, lightning follows the thunder.
    Street level: a turf war is two crews meeting at a junction. No weapons and nobody hurt: a scuffle in a dust cloud, then one side backs off.
@@ -3153,10 +3265,38 @@ const NA = (() => {
     stamp(g, halo(col, 9), x, y, p, gr, .8, 'lighter'); for (let j = 9; j >= 1; j--) { const q = along(f.runner, Math.max(0, e - j * .016)); g.fillStyle = `rgba(${col},${(.85 * (1 - j / 10)).toFixed(2)})`; g.fillRect(gr.r(m.X(q.x) - p / 2), gr.r(m.Y(q.y) - p / 2), p, p); }
     const a = gr.r(x - p * 1.5), b = gr.r(y - p * 1.5); g.fillStyle = '#07070c'; g.fillRect(a - p, b, 5 * p, 3 * p); g.fillRect(a, b - p, 3 * p, 5 * p); g.fillStyle = `rgb(${col})`; g.fillRect(a, b, 3 * p, 3 * p); g.fillStyle = '#fff8e0'; g.fillRect(a, b, 2 * p, p); g.fillRect(a, b, p, 2 * p); g.restore(); }
 
-  try { const ev = RAIN.event; RAIN.event = (k, ms = 0) => { if (window.WinterArt?.on && k !== 'bolt') { if (window.WinterArt.gust(k, ms)) RAIN.gust(ms, k); return; } flash(k, ms); return ev(k, ms); }; } catch (_) {}
+  try { const ev = RAIN.event; RAIN.event = (k, ms = 0) => { if (window.WinterArt?.on && window.WinterArt.kind !== 'overcast' && k !== 'bolt') { if (window.WinterArt.gust(k, ms)) RAIN.gust(ms, k); return; } flash(k, ms); return ev(k, ms); }; } catch (_) {}
   return {ground, links, edge, trail, ring, night, clash, plan, parcel, can, load, live, streetS: STREET_S, get on() { return on; }, toggle() { on = !on; try { localStorage.setItem('dt_nightart', on ? '1' : '0'); } catch (_) {} window.CityMap?.invalidate?.(); return on; }, get debug() { return {ok: P.ok, win: P.win?.length, wat: P.wat?.length, roads: S.cars?.r.length}; }};
 })();
 window.NightArt = NA;
+/* ---------- soft light (art chat): any set of neighbourhoods sits in a warm pool of light and the rest sinks into shade, with no outline.
+   The same feel as the districts on the title screen. SOFT.draw(g, NB, all, lit) goes in under(), in world units; pictures are kept, so a still map costs one image. ---------- */
+const SOFT = (() => {
+  const RES = 30, PAD = .9, SHADE = .56, WARM = .2, CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches;   // metres per dot; km of slack; how dark; how warm
+  let pic = null, box = null, key = '', t0 = 0, tick = 0;
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  function blur(a, w, h, r) {   // two passes of a running average each way: a smooth fall-off without canvas filters, which some phones lack
+    const b = new Float32Array(a.length), n = 2 * r + 1;
+    for (let k = 0; k < 2; k++) {
+      for (let y = 0; y < h; y++) { let s = 0; for (let x = -r; x <= r; x++) s += a[y * w + Math.max(0, Math.min(w - 1, x))]; for (let x = 0; x < w; x++) { b[y * w + x] = s / n; s += a[y * w + Math.min(w - 1, x + r + 1)] - a[y * w + Math.max(0, x - r)]; } }
+      for (let x = 0; x < w; x++) { let s = 0; for (let y = -r; y <= r; y++) s += b[Math.max(0, Math.min(h - 1, y)) * w + x]; for (let y = 0; y < h; y++) { a[y * w + x] = s / n; s += b[Math.min(h - 1, y + r + 1) * w + x] - b[Math.max(0, y - r) * w + x]; } } }
+    return a; }
+  function build(NB, all, lit) {
+    const b = [1e9, 1e9, -1e9, -1e9]; for (const i of all) { const q = NB[i]?.bb || nbBox(i); if (!q) continue; b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[2]); b[3] = Math.max(b[3], q[3]); }
+    box = [b[0] - PAD, b[1] - PAD, b[2] + PAD, b[3] + PAD]; const k = 1000 / RES, w = Math.ceil((box[2] - box[0]) * k), h = Math.ceil((box[3] - box[1]) * k);
+    const c = mk(w, h), x = c.getContext('2d', {willReadFrequently: true}); x.setTransform(k, 0, 0, -k, -box[0] * k, box[3] * k); x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineWidth = .04; for (const i of lit) if (NB[i]) { x.fill(NB[i].path, 'evenodd'); x.stroke(NB[i].path); }
+    const I = x.getImageData(0, 0, w, h), v = I.data, a = new Float32Array(w * h); for (let i = 0; i < a.length; i++) a[i] = v[i * 4 + 3] / 255;
+    const near = blur(a.slice(), w, h, Math.round(110 / RES)), far = blur(a, w, h, Math.round(330 / RES));
+    const s = x.createImageData(w, h), z = s.data, gl = mk(w, h), y = gl.getContext('2d'), J = y.createImageData(w, h), q = J.data;
+    for (let i = 0; i < a.length; i++) { const l = Math.min(1, near[i] * .75 + far[i] * .6), o = i * 4; z[o] = 5; z[o + 1] = 7; z[o + 2] = 18; z[o + 3] = 255 * SHADE * (1 - l); q[o] = 255; q[o + 1] = 176; q[o + 2] = 92; q[o + 3] = 255 * WARM * l * l; }
+    x.putImageData(s, 0, 0); y.putImageData(J, 0, 0); return {c, gl}; }
+  function draw(g, NB, all, lit) {
+    if (!lit?.length) { key = ''; return; } const k = DIST + '|' + [...lit].sort().join(); if (k !== key) { pic = build(NB, all, lit); key = k; t0 = performance.now(); }
+    const f = CALM ? 1 : Math.min(1, (performance.now() - t0) / 320), a = .35 + .65 * f, [x0, y0, x1, y1] = box, B = 60; g.save(); g.globalAlpha = a; g.fillStyle = `rgba(5,7,18,${SHADE})`;
+    g.fillRect(x0 - B, y0 - B, B, y1 - y0 + 2 * B); g.fillRect(x1, y0 - B, B, y1 - y0 + 2 * B); g.fillRect(x0, y0 - B, x1 - x0, B); g.fillRect(x0, y1, x1 - x0, B);
+    g.imageSmoothingEnabled = true; g.translate(x0, y1); g.scale(1, -1); g.drawImage(pic.c, 0, 0, x1 - x0, y1 - y0); g.globalCompositeOperation = 'lighter'; g.drawImage(pic.gl, 0, 0, x1 - x0, y1 - y0); g.restore();
+    if (f < 1) { clearTimeout(tick); tick = setTimeout(() => window.CityMap?.invalidate?.(), 55); } }   // the light comes up over a third of a second
+  return {draw}; })();
 /* ---- draw: drawing on the map: under (cached), world, screen, glyphs, pills ---- */
 function under(g, m) {  // neighbourhood fills, drawn under the map's labels and cached by the map; the game invalidates when they change
   if (!D || !G) return;
@@ -3169,17 +3309,15 @@ function under(g, m) {  // neighbourhood fills, drawn under the map's labels and
     else if (own === 'oc') fill = `rgba(${themCol()},.30)`;   // turf in each gang's colour: green read as parks
     if (fill && !art) { g.fillStyle = fill; g.fill(n.path, 'evenodd'); }
     if (!art) { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.2 * px; g.stroke(n.path); }
-    if (G.phase === 'setup' && UI.setupGrp?.includes(i)) { g.fillStyle = `rgba(${meCol()},.28)`; g.fill(n.path, 'evenodd'); }
     if (G.phase === 'play' && F()?.stakeout?.[i]) { g.fillStyle = 'rgba(80,120,255,.16)'; g.fill(n.path, 'evenodd'); }
     if (UI.focus != null && i !== UI.focus && G.phase === 'play') { g.fillStyle = 'rgba(4,5,7,.62)'; g.fill(n.path, 'evenodd'); }
     if (UI.dragNb === i) { g.fillStyle = tg && tg.nbs.includes(i) ? 'rgba(255,255,255,.18)' : 'rgba(255,90,80,.2)'; g.fill(n.path, 'evenodd'); }
   }
-  edgeFade(g);
 }
 const ART_BOX = {};   // the pixel art's extent per district (km), from its manifest
 function edgeFade(g) {   // the detailed art fades to the night colour at its edges, instead of ending in a hard line; past it, the same colour
   if (mapSrc() !== 'pixel' || !hasPixel()) return; const b = ART_BOX[DIST];
-  if (b === undefined) { ART_BOX[DIST] = null; fetch(CITY.manifest(DIST, 'summer')).then(r => r.json()).then(j => { if (j.x0 != null) { ART_BOX[DIST] = [j.x0, j.y0, j.x1, j.y1]; UI.usig = null; window.CityMap?.invalidate?.(); } }).catch(() => {}); return; }
+  if (b === undefined) { ART_BOX[DIST] = null; fetch(CITY.manifest(DIST, 'summer')).then(r => r.json()).then(j => { if (j.x0 != null) { ART_BOX[DIST] = [j.x0, j.y0, j.x1, j.y1]; window.CityMap?.redraw?.(); } }).catch(() => {}); return; }
   if (!b) return; const [x0, y0, x1, y1] = b, F = Math.min(.45, (x1 - x0) * .07), C = '7,8,14', BIG = 60;
   g.save(); g.fillStyle = `rgb(${C})`;
   g.fillRect(x0 - BIG, y0 - BIG, BIG, y1 - y0 + 2 * BIG); g.fillRect(x1, y0 - BIG, BIG, y1 - y0 + 2 * BIG); g.fillRect(x0, y0 - BIG, x1 - x0, BIG); g.fillRect(x0, y1, x1 - x0, BIG);
@@ -3200,13 +3338,16 @@ function world(g, m) {  // world transform active (km units, y up): drawn above 
   { const nk = nightK(), bd = +(BD_DAY + (BD_NIGHT - BD_DAY) * nk).toFixed(3); if (bd !== bdLast) { bdLast = bd; window.CityMap?.setBackdropDim?.(bd, '#05070f'); }
     if (nk > 0 && !NA.live()) { const vb = viewBox(); if (vb) { g.fillStyle = `rgba(4,9,30,${(.58 * nk).toFixed(3)})`; g.fillRect(vb[0] - 3, vb[1] - 3, vb[2] - vb[0] + 6, vb[3] - vb[1] + 6); } }
     if ((nk > 0 && nk < 1) || (UI.nightOn && performance.now() - UI.nightT0 < 1300) || (!UI.nightOn && performance.now() - (UI.nightT0 || 0) < 1300)) requestAnimationFrame(() => (window.CityMap?.redrawOverlay || window.CityMap?.redraw)?.call(window.CityMap)); }
+  if (G) edgeFade(g);   // every frame, not in the map's kept picture: that one slides while you pan, and the dark edge flickered behind it
+  if (G?.phase === 'setup') {   // choosing where to start: faint borders to pick from, then only the soft light
+    if (UI.setupGrp?.length) SOFT.draw(g, NB, IDS, UI.setupGrp); else { SOFT.draw(g, NB, IDS, null); g.lineJoin = 'round'; for (const [w, c] of [[3, 'rgba(6,8,14,.45)'], [1.2, 'rgba(255,240,205,.5)']]) { g.lineWidth = w * px; g.strokeStyle = c; for (const i of IDS) if (NB[i]) g.stroke(NB[i].path); } } }
   const tg = curTg();
   for (const i of IDS) {
     const n = NB[i]; if (!n) continue;
     const st = G?.nb[i];
     if (G?.phase === 'play' && F()?.stakeout?.[i]) { try { watchDots(g, i, n, px); } catch (e) { console.error(e); } ambient(); }
     if (G?.phase === 'play' && UI.pending?.sites && UI.pending.nb !== i && CARDS[G.hand[UI.pending.k]]?.cls === 'op' && Rules.hops(UI.pending.nb, i) <= Rules.GANGS[G.gang].reach) { if (!NA.edge(g, i, '150,205,255', .5)) { g.setLineDash([4 * px, 4 * px]); g.strokeStyle = 'rgba(150,205,255,.55)'; g.lineWidth = 1.4 * px; g.stroke(n.path); g.setLineDash([]); } }   /* placing an operation: the neighbourhoods its links can reach */
-    if ((G?.phase === 'setup' && UI.setupGrp?.includes(i)) || (tg && tg.nbs.includes(i)) || UI.pending?.nb === i) {
+    if ((tg && tg.nbs.includes(i)) || UI.pending?.nb === i) {
       if (!NA.edge(g, i, '255,248,226', UI.pending?.nb === i ? 1 : .72)) { g.strokeStyle = `rgba(255,255,255,${UI.pending?.nb === i ? .9 : .5})`; g.lineWidth = 1.8 * px; g.stroke(n.path); }
     }
   }
@@ -3363,6 +3504,24 @@ function nightLights(g, X, Y, nk, W, H) {  // your spots and the rival's light u
   for (const r0 of Object.values(G.rops || {})) { const st = SITES[r0.site]; if (!st) continue; const x = X(st.x / 1000), y = Y(st.y / 1000), r = 14 + 4 * (r0.lvl || 1); g.globalAlpha = .55 * nk; g.drawImage(them, x - r, y - r, 2 * r, 2 * r); }
   g.restore();
   if (nk > 0) ambient(); }
+const NAMEW = {};   // text widths, kept
+function hoodNames(g, m) {   // every neighbourhood's name: on the map where it fits, else in the margin with a line to it. All of them while choosing a start; in play only the ones that fit, when the map is too far out to write its own
+  const setup = G.phase === 'setup'; UI.nameHits = []; if (!!window.GameNames !== setup) { window.GameNames = setup; window.CityMap?.invalidate?.(); }   // the map leaves the names to the game while choosing
+  if (!setup && (m.s >= 90 || UI.nightOn || mapSrc() !== 'pixel')) return; const NB = window.__map?.NB(); if (!NB) return; const {X, Y, W, H, s} = m, sz = innerHeight < 520 ? 8 : 8 * Math.max(1, Math.round(1.4 * (UI.auto || 1) * 2) / 2), h = sz + 5, used = setup ? uiBlocks(['wBox', 'qBox', 'kBox', 'cBox', 'gMenu', 'gHint', 'gInfo']) : [];   // in play the names keep still while the map moves under the hand
+  g.save(); g.font = `400 ${sz}px ${BDF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; const lit = setup && UI.setupGrp?.length ? new Set(UI.setupGrp) : null;
+  if (!setup) for (const q of UI.hits) used.push([q.x - q.r, q.y - q.r, q.x + q.r, q.y + q.r]);
+  const free = b => (!setup || (b[0] > 4 && b[2] < W - 4 && b[1] > 4 && b[3] < H - 4)) && !used.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
+  const write = (t, x, y, on, i, w) => { x = Math.round(x); y = Math.round(y); const k = Math.max(1, sz / 8); g.fillStyle = '#0b090d'; for (const dx of [-k, 0, k]) for (const dy of [-k, 0, k]) if (dx || dy) g.fillText(t, x + dx, y + dy); g.fillStyle = on ? '#fff6dc' : '#8d8a94'; g.fillText(t, x, y); if (setup) UI.nameHits.push([x - w / 2 - 6, y - Math.max(h, 26) / 2, x + w / 2 + 6, y + Math.max(h, 26) / 2, i]); };
+  const out = [];
+  for (const i of IDS.slice().sort((a, b) => NB[a].a - NB[b].a)) { const n = NB[i], x = X(n.lx), y = Y(n.ly), t = n.n, w = NAMEW[sz + t] ??= g.measureText(t).width; if (x < -80 || y < -20 || x > W + 80 || y > H + 20) continue; let done = false;
+    if (w < (n.bb[2] - n.bb[0]) * s * 1.35) for (const dy of [0, -h, h]) { const b = [x - w / 2 - 3, y + dy - h / 2, x + w / 2 + 3, y + dy + h / 2]; if (Math.abs(dy) < (n.bb[3] - n.bb[1]) * s * .5 && free(b)) { used.push(b); write(t, x, y + dy, !lit || lit.has(i), i, w); done = true; break; } }
+    if (!done && setup && (!lit || lit.has(i))) out.push({i, x, y, t, w}); }
+  if (out.length) { const d = nbBox(IDS), L = X(d[0]) - 12, R = X(d[2]) + 12, mid = (L + R) / 2;
+    for (const side of [-1, 1]) { let last = -1e9; for (const o of out.filter(o => (o.x < mid ? -1 : 1) === side).sort((a, b) => a.y - b.y)) { let put = null;
+      for (const sd of [side, -side]) { const cx = sd < 0 ? Math.max(o.w / 2 + 10, L - o.w / 2) : Math.min(W - o.w / 2 - 10, R + o.w / 2); for (let q = 0; q < 26 && !put; q++) for (const y of [o.y + q * h * .5, o.y - q * h * .5]) { const b = [cx - o.w / 2 - 3, y - h / 2, cx + o.w / 2 + 3, y + h / 2]; if (free(b)) { put = {b, cx, y, sd}; break; } } if (put) break; }
+      if (!put) continue; used.push(put.b); const on = !lit || lit.has(o.i), ex = put.sd < 0 ? put.b[2] + 1 : put.b[0] - 1; for (const [lw, c] of [[3, 'rgba(8,8,12,.8)'], [1, on ? 'rgba(255,240,205,.8)' : 'rgba(150,148,160,.45)']]) { g.lineWidth = lw; g.strokeStyle = c; g.beginPath(); g.moveTo(ex, put.y); g.lineTo(ex + (put.sd < 0 ? 8 : -8), put.y); g.lineTo(o.x, o.y); g.stroke(); }
+      g.fillStyle = on ? '#fff0cd' : '#8d8a94'; g.fillRect(o.x - 2, o.y - 2, 4, 4); write(o.t, put.cx, put.y, on, o.i, o.w); } } }
+  g.restore(); }
 function screen(g, m) {  // screen transform (px), after the map's own labels
   if (D && !G && UI.city) return;
   if (!D || !G) return;
@@ -3561,11 +3720,12 @@ try { document.fonts.ready.then(() => { SPR.clear(); PW.clear(); window.CityMap?
 window.GameNight = null;
 window.GameWorld = world;
 window.GameUnder = under;
-window.GameScreen = screen;
+window.GameScreen = (g, m) => { screen(g, m); if (D && G && !UI.city) try { hoodNames(g, m); } catch (e) { console.error(e); } };
 window.GameTap = (x, y, px, py, nb) => { UI.tapCtx = {x: px, y: py}; try { return gameTap(x, y, px, py, nb); } finally { UI.tapCtx = null; } };
 function gameTap(x, y, px, py, nb) {  // world km, screen px, neighbourhood index under the tap
   if (!G && UI.city) { if (IDS.includes(nb) && !UI.entering) enterDistrict(); return true; }
   if (!G) return false;
+  if (G.phase === 'setup') { const q = UI.nameHits?.find(q => px > q[0] && px < q[2] && py > q[1] && py < q[3] && (nb == null || nb < 0 || !IDS.includes(nb))); if (q) nb = q[4]; }   // a name in the margin picks its neighbourhood
   { const ih = G.phase === 'play' && UI.hits?.filter(h => h.intent != null && Math.hypot(h.x - px, h.y - py) <= h.r).sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
     if (ih) { UI.inspectAt = {x: ih.x, y: ih.y}; clickIntent(ih.intent); return true; } }  /* a threat icon: its details, or play the selected card on it */
   { const rh = UI.sel === null && UI.hits?.find(h => h.raid != null && Math.hypot(h.x - px, h.y - py) <= h.r);
@@ -3628,7 +3788,9 @@ UI.tips = (() => { try { return localStorage.getItem('dt_tips') === '1'; } catch
 const SCALES = [.88, 1, 1.15, 1.3];
 const autoUI = () => Math.max(1, Math.min(2.4, innerWidth / 1280, innerHeight / 760));   // big screens scale the whole interface up, so a 1440p monitor looks like a laptop instead of a tiny game in a big window
 const zoomMin = () => { if (UI.city || mapSrc() !== 'pixel' || !hasPixel()) return null; const v = typeof homeView === 'function' && window.__map ? homeView(false) : null; return v ? Math.round(v.s * .95) : null; };   // the pixel district: no zooming out past the whole-district view, where the art would switch to the city picture
-function setScale(i) { UI.scaleI = i; UI.auto = autoUI(); UI.scale = SCALES[i] * UI.auto; document.documentElement.style.setProperty('--ui', UI.scale.toFixed(3)); fitCards(); window.CityMap?.setZoomLimits?.(zoomMin(), Math.round(500 * UI.auto)); try { localStorage.setItem('dt_scale', i); } catch (e) {} lastIns = ''; render(); window.CityMap?.redraw?.(); }
+function setLimits(s) {   // the zoom floor follows the whole-district view, which changes with the hand
+  if (UI.city || mapSrc() !== 'pixel' || !hasPixel()) return; const f = Math.round(s * .95), a = UI.auto || 1; if (UI.zf === f + '|' + a) return; UI.zf = f + '|' + a; window.CityMap?.setZoomLimits?.(f, Math.round(500 * a)); }
+function setScale(i) { UI.scaleI = i; UI.auto = autoUI(); UI.scale = SCALES[i] * UI.auto; document.documentElement.style.setProperty('--ui', UI.scale.toFixed(3)); fitCards(); UI.zf = null; window.CityMap?.setZoomLimits?.(zoomMin(), Math.round(500 * UI.auto)); try { localStorage.setItem('dt_scale', i); } catch (e) {} lastIns = ''; render(); window.CityMap?.redraw?.(); }
 { let v = 1; try { const t = localStorage.getItem('dt_scale'); if (t !== null && +t >= 0 && +t < 4) v = +t; } catch (e) {} setTimeout(() => setScale(v), 0); }   // always set once: the screen-size factor applies even with no saved text size
 const MAPSRC = ['pixel', 'auto', 'live'], MAPNAME = {pixel: 'Pixel', auto: 'Fast', live: 'Live'};
 const mapSrc = () => { try { const v = localStorage.getItem('dt_mapsrc2'); return MAPSRC.includes(v) ? v : 'pixel'; } catch (_) { return 'pixel'; } };

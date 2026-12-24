@@ -470,7 +470,7 @@ function draw(){
  if(window.GameNight)try{window.GameNight(g,{s,px,NB,P,d,stage:STAGE?STAGE.bb:null})}catch(e){console.error(e)}/* same world transform as GameUnder; drawn into the saved snapshot, so redo it with CityMap.invalidate() */
  g.lineCap='round';
  st();
- {const sw=W-2*mx,sh=H-2*my,vr=Math.min(sw,sh)*.35,vr2=Math.hypot(sw,sh)*.6,gr=(c0,c1)=>{const q=g.createRadialGradient(W/2,H/2,vr,W/2,H/2,vr2);q.addColorStop(0,c0);q.addColorStop(1,c1);return q};
+ if(!tm){const sw=W-2*mx,sh=H-2*my,vr=Math.min(sw,sh)*.35,vr2=Math.hypot(sw,sh)*.6,gr=(c0,c1)=>{const q=g.createRadialGradient(W/2,H/2,vr,W/2,H/2,vr2);q.addColorStop(0,c0);q.addColorStop(1,c1);return q};
   st();if(STAGE&&!tm)g.globalCompositeOperation='source-atop';
   g.fillStyle=d?gr('rgba(26,30,36,0)','rgba(26,30,36,.5)'):gr('rgba(90,100,110,0)','rgba(90,100,110,.14)');g.fillRect(0,0,W,H);
   if(d){const tg=g.createLinearGradient(0,my,0,my+220);tg.addColorStop(0,'rgba(140,160,200,.10)');tg.addColorStop(1,'rgba(140,160,200,0)');g.fillStyle=tg;g.fillRect(0,my,W,220)}
@@ -493,13 +493,13 @@ function draw(){
  const lab=(t,x,y,sz,a,rot=0,wt2=600,ls=0,fc=P.txt,rec=null)=>{const PL=pxl();if(PL){sz=sz>=14?16:8;ls=0}g.letterSpacing=ls+'px';g.font=PL?PXF(sz):`${wt2} ${sz}px ${FONT}`;const w=g.measureText(t).width,c=Math.abs(Math.cos(rot)),sn=Math.abs(Math.sin(rot)),ok=free(x,y,w*c+sz*sn+6,w*sn+sz*c+4);if(ok){if(rec)rec(x,y);else{g.save();g.translate(x,y);g.rotate(rot);g.lineJoin='round';g.globalAlpha=a;if(PL)pxText(g,t,0,0,sz,null);else{g.lineWidth=3.5;g.strokeStyle=P.halo;g.strokeText(t,0,0);g.fillStyle=fc;g.fillText(t,0,0)}g.restore()}}g.letterSpacing='0px';return ok};
  const PL0=pxl(),far=PL0?0:1-ramp(s,fitS*.68,fitS*.98),da=PL0?1-ramp(s,30,42):(1-ramp(s,75,140))*(1-far);
  if(far>.02){const sz=clamp(s*2.8,26,54);lab(CITYU,X((B[0]+B[2])/2),Y((B[1]+B[3])/2),sz,far,0,'700',sz*.3,P.dtx,(x2,y2)=>LV.far.push({t:CITYU,wx:Wx(x2),wy:Wy(y2)}))}
- if(da>.02&&(!FOCUS||PL0))DS.forEach(k=>{const x=X(k.lx),y=Y(k.ly);if(x>-90&&x<W+90&&y>-20&&y<H+20)lab(k.n.toUpperCase(),x,y,W<600?11:15,da,0,'700',3.5,P.dtx,(x2,y2)=>LV.ds.push({t:k.n.toUpperCase(),wx:Wx(x2),wy:Wy(y2),sz:PL0?8:W<600?11:15}))});
+ if(da>.02&&(!FOCUS||PL0)&&!window.GameNames)DS.forEach(k=>{const x=X(k.lx),y=Y(k.ly);if(x>-90&&x<W+90&&y>-20&&y<H+20)lab(k.n.toUpperCase(),x,y,W<600?11:15,da,0,'700',3.5,P.dtx,(x2,y2)=>LV.ds.push({t:k.n.toUpperCase(),wx:Wx(x2),wy:Wy(y2),sz:PL0?8:W<600?11:15}))});
  const na=PL0?(s>=40?1:0)*(1-ramp(s,800,1500)):ramp(s,50,95)*(1-ramp(s,800,1500));
- if(na>0){const ord=NB.map((n,i)=>i).sort((p,q)=>NB[q].a-NB[p].a);ord.forEach(i=>{const n=NB[i],x=X(n.lx),y=Y(n.ly);if(FOCUS&&!FOCUS.has(i))return;if(n.n===DN[n.d]&&s<140)return;
+ if(na>0&&!window.GameNames){const ord=NB.map((n,i)=>i).sort((p,q)=>NB[q].a-NB[p].a);ord.forEach(i=>{const n=NB[i],x=X(n.lx),y=Y(n.ly);if(FOCUS&&!FOCUS.has(i))return;if(n.n===DN[n.d]&&s<140)return;
   let nsz=clamp(Math.sqrt(n.a)*s*.15,12,17);if(PL0){const sel=i===PX.selD;if(!sel&&s<90)return;nsz=sel?16:8;if(!sel){g.font=PXF(8);if(g.measureText(n.n).width>(n.bb[2]-n.bb[0])*s*.9)return}}/* pixel labels: only the selected name until 90 px/km, and never one wider than its block */
   if(x>-90&&x<W+90&&y>-20&&y<H+20)lab(n.n,x,y,nsz,na,0,600,0,P.txt,(x2,y2)=>LV.nb.push({t:n.n,wx:Wx(x2),wy:Wy(y2),a:n.a,i}))})}
  const cnt=new Map(),gs0=g;g=LBc;st();g.textAlign='center';g.textBaseline='middle';/* street names go to their own canvas so they can fade */
- for(const o of ANCH){const th=LABTH[o.c];if(s<th)continue;const x=X(o.x),y=Y(o.y);if(x<-40||x>W+40||y<-40||y>H+40)continue;if(o.len*s<70)continue;if(STAGE&&(o.x<STAGE.bb[0]||o.x>STAGE.bb[2]||o.y<STAGE.bb[1]||o.y>STAGE.bb[3]||!FOCUS.has(nbAt(o.x,o.y))))continue;
+ for(const o of ANCH){const th=LABTH[o.c];if(s<th||(window.GameNames&&s<250))continue;const x=X(o.x),y=Y(o.y);if(x<-40||x>W+40||y<-40||y>H+40)continue;if(o.len*s<70)continue;if(STAGE&&(o.x<STAGE.bb[0]||o.x>STAGE.bb[2]||o.y<STAGE.bb[1]||o.y>STAGE.bb[3]||!FOCUS.has(nbAt(o.x,o.y))))continue;
   const pl=cnt.get(o.n)||[];if(pl.length>=3||pl.some(q=>Math.hypot(q[0]-x,q[1]-y)<300))continue;let ang=o.ang;if(ang>1.5708)ang-=Math.PI;if(ang<-1.5708)ang+=Math.PI;
   if(lab(o.n,x,y,12,ramp(s,th,th*1.4),ang,600)){pl.push([x,y]);cnt.set(o.n,pl)}}
  g=gs0;st();
@@ -583,6 +583,7 @@ function draw(){
  if(XF<1&&XFOLD&&XFOLD.meta.W===W&&XFOLD.meta.H===H){const o=place(XFOLD.meta);g.drawImage(XFOLD.cv,o.L,o.T2,o.w,o.hh);g.globalAlpha=XF}
  if(M.sig===camSig&&M.dpr===DPR)g.drawImage(CMPv,M.mx*DPR,M.my*DPR,W*DPR,H*DPR,0,0,W,H);
  else g.drawImage(CMPv,pl.L,pl.T2,pl.w,pl.hh);
+ if(tm&&d){const k=Math.min(W,H),q=g.createRadialGradient(W/2,H/2,k*.35,W/2,H/2,Math.hypot(W,H)*.6),t=g.createLinearGradient(0,0,0,220);q.addColorStop(0,'rgba(26,30,36,0)');q.addColorStop(1,'rgba(26,30,36,.5)');t.addColorStop(0,'rgba(140,160,200,.10)');t.addColorStop(1,'rgba(140,160,200,0)');g.globalAlpha=1;g.fillStyle=q;g.fillRect(0,0,W,H);g.fillStyle=t;g.fillRect(0,0,W,220)}
  g.globalAlpha=1;if(LIVEL)lp()};
  if(tm&&still&&!window.__nosc&&XF>=1&&(SA>=.999||!LIVEL)&&M.sig===camSig&&M.dpr===DPR){/* camera at rest: tiles + vignette + overlay flattened into one bitmap, so a still frame is one blit (backdrop fade and game layers stay live on top) */
   const k2=ckey+'|'+camSig+'|'+tl+'|'+M.id;
@@ -631,7 +632,7 @@ $('dn').onclick=()=>setLayer(LAYER?null:(layerOn(lastLayer)?lastLayer:Object.key
 $('th').onclick=()=>{document.documentElement.dataset.theme=dk()?'light':'dark';dirty=true};
 addEventListener('resize',rs);
 function loop(){pumpTiles();if(STAGE&&ready)stagePump(dk(),PAL);if(FLY){const k=.2;V.x+=(FLY.x-V.x)*k;V.y+=(FLY.y-V.y)*k;if(Math.hypot(FLY.x-V.x,FLY.y-V.y)*V.s<.6)FLY=null;dirty=true}
- if(PX.on&&ST&&ST.pixel){const nw=performance.now();if(nw-lastMv<260||PROG)PX.arm=true;else if(PX.arm){PX.arm=false;const t=snapS(T.s,'nearest');if(Math.abs(t-T.s)>T.s*.004){T.s=t;az=[VCX,VCY];dirty=true}}}
+ if(PX.on&&ST&&ST.pixel){const nw=performance.now();if(nw-lastMv<260||PROG)PX.arm=true;else if(PX.arm){PX.arm=false;let t=snapS(T.s,'nearest');for(const q of window.GameZooms||[])if(q&&Math.abs(Math.log(q/T.s))<Math.abs(Math.log(t/T.s)))t=q;if(Math.abs(t-T.s)>T.s*.004){T.s=t;az=[VCX,VCY];dirty=true}}}
  if(Math.abs(T.s-V.s)>V.s*.002){const wx=V.x+(az[0]-VCX)/V.s,wy=V.y-(az[1]-VCY)/V.s;V.s+=(T.s-V.s)*.22;V.x=wx-(az[0]-VCX)/V.s;V.y=wy+(az[1]-VCY)/V.s;dirty=true}
  if(Math.hypot(vel.x,vel.y)>.15&&!P2.size){V.x-=vel.x/V.s;V.y+=vel.y/V.s;vel.x*=.93;vel.y*=.93;dirty=true}
  if((selNB>=0||selPOI>=0)&&performance.now()-selT<1800)dirty=true;
