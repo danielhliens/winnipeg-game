@@ -10,15 +10,12 @@
 
 /* ---------- tunables ---------- */
 const T = {
-  unit: 5,                                  // $ raw value of one unit
-  lone: 12,                                 // (old unit economy, unused)
+  unit: 5,                                  // only for the count's Base × Cut × Street Value display (night(): sold × unit)
   chips: {stash: 30, corner: 20, front: 20, crew: 60},   // each operation's own hand: chips × its mult (cut, Street Value, level); a Lab's hand is its Base
   labBase: 10,                              // a Lab's Base is its gang's base × card size × level; extra Base from cards adds on top
   maxOps: 4,                                // operations per neighbourhood
   plays: 2, draw: 3, hand0: 6, handMax: 8, extraPlay: [1, 2, 3],
   openLine: 0, openOps: 2,                  // week 1's hand: any 2 operations, a Push or Hit, the rest moves and upgrades (openLine: the old full line)
-  deadEnd: 1, deadCap: 24,                  // a Stash with no seller sells up to 24 of its cut units at Street Value ×1
-  crewFee: 1, frontLone: 1,                 // lone Crew collect a protection fee at the walk-in rate
   estCurve: 'sqrt',                        // the Cartel's established-links bonus: est × 2√n for n established links
   moveAtk: 3, hitAtk: 4, loot: .25,        // no dice in fights: your Push brings ⚔3 and can reach any rival neighbourhood, a Hit ⚔4; a won Push loots 25% of the week's quota (+2 stacks), a landed Hit half that
   war: {every: 4, defW: 1.5, k: 1, loot: .5, stacks: 3, take: 2, first: .7},   // boss weeks: all-out war, your total (⚔ + 1.5×🛡 of every operation) against the rival's whole turf, before the count
@@ -27,10 +24,9 @@ const T = {
   turfStreet: .5,                           // Corners and Fronts in a held neighbourhood
   heatGainDiv: 1.5,                         // a neighbourhood gains (its operations' heat) / 1.5 a week
   linkBuff: .08,                            // a link adds 8% for every week it has survived
-  netPerLink: 0,
   cool: 1, homeCool: 2,                     // heat cools 1 a week (2 on home turf)
-  lvlCapBase: 3, pastAdd: 8, pastCut: .25, pastStreet: .5,   // past level 3: Lab +8 units, Stash +0.25 cut, Corner +0.5 Street a level
-  skim: .10, skimBorder: .20, stockHeatPer: 10,
+  lvlCapBase: 3, pastCut: .25, pastStreet: .5,   // past level 3: Stash +0.25 cut, Corner +0.5 Street a level (a Lab's Base keeps growing with its level)
+  skim: .10, skimBorder: .20,
   warrantAt: 3, raidAt: 5, warrantP: .15, raidP: .5, heatMax: 5,
   lvlHeat: .34,                             // each level past 3 adds a third of a heat
   rival: {start: 3, expandP: .22, hitP: .6, pushP: .4, atk0: 3, atkWk: .35, loseAt: .6, ramp: .015},
@@ -139,7 +135,7 @@ const C = {
 };
 
 /* ---------- gangs: 2 perks and 1 catch each, plus a shop line ---------- */
-const GANG_BASE = {base: 60, lines: 3, raidAt: null, raidP: null, est: 0, reach: 1, maxLvl: 99, hitBest: 1, pastBoost: 1, frontHeat: 1, labMul: 1, cutAdd: 0, stockHeatMul: 1, atkAdd: 0, defAdd: 0, slotAdd: 0, sellerInnAdd: 0, stacksPerHeld: 0, shopOps: 0, opDiscount: 0, shopUpg: 0, shopMoves: 0, moveAtkAdd: 0, hitLoot: 1, cornerHeat: 0, heldStreet: 0, heldBonus: 0};
+const GANG_BASE = {base: 60, lines: 3, raidAt: null, raidP: null, est: 0, reach: 1, maxLvl: 99, hitBest: 1, pastBoost: 1, frontHeat: 1, cutAdd: 0, atkAdd: 0, defAdd: 0, slotAdd: 0, sellerInnAdd: 0, stacksPerHeld: 0, shopOps: 0, opDiscount: 0, shopUpg: 0, shopMoves: 0, moveAtkAdd: 0, hitLoot: 1, cornerHeat: 0, heldStreet: 0, heldBonus: 0};
 const GANGS = {
   cartel: {...GANG_BASE, name: 'The Cartel', boss: 'El Jefe', title: 'The Network', style: 'wide', base: 70, lines: 5, est: .45, defAdd: -1, raidP: .25, slotAdd: 1, sellerInnAdd: 1, maxLvl: 3, hitBest: 0, shopOps: 2, opDiscount: 1,   // weak spot: the rival (1 less 🛡); raids hit half as often
     perks: ['Labs: $70 Base, 5 lines each.', 'Links that ran last week add to your Cash: +90% for one, +180% for four.', 'Stashes take +1 link; sellers take +1 feed. Raids hit you half as often.'],
@@ -242,10 +238,10 @@ const sitePath = (sa, sb) => { const a = SITE[sa], b = SITE[sb]; return route(a.
 
 /* ---------- operation stats ---------- */
 // G is the state either side passes in: {gang, week, ops: [{card, op, nb, site, lvl, enh}], conns, held, border, rivalNbs,
-//   disabled, lowNb (Sets), stock (Map op → units), routeAge {}, fullLine, priceWar}
+//   disabled, lowNb (Sets), routeAge {}, fullLine, priceWar}
 function extend(k, x, L, gg) {   // levels past the table
   const last = x[x.length - 1], n = L - x.length + 1, pb = gg?.pastBoost || 1;
-  if (k === 'units') return last + T.pastAdd * pb * n; if (k === 'cut') return last + T.pastCut * pb * n; if (k === 'street') return last + T.pastStreet * pb * n;
+if (k === 'cut') return last + T.pastCut * pb * n; if (k === 'street') return last + T.pastStreet * pb * n;
   if (k === 'atk' || k === 'def') return last + 2 * n; return last + n; }
 const FX = n => C[n]?.fx || n;   // the mechanic a card uses: each gang's own card can share one (every gang's Push pushes)
 const hasFx = (G, f) => G.conns.some(n => FX(n) === f);
@@ -333,7 +329,6 @@ function night(G, dry) {
 function heatGain(G, stock) {   // this week's heat added per neighbourhood
   const h = {}, gg = GANGS[G.gang];
   for (const o of G.ops) h[o.nb] = (h[o.nb] || 0) + (stat(G, o, 'heat') + T.lvlHeat * Math.max(0, o.lvl - 3)) / T.heatGainDiv;
-  for (const [o, n] of (stock || G.stock)) h[o.nb] = (h[o.nb] || 0) + Math.floor(n / T.stockHeatPer) * gg.stockHeatMul;
   if (hasFx(G, 'Defence Attorney')) for (const nb of G.fullLine || []) h[nb] = (h[nb] || 0) - 1;
   return h; }
 
@@ -1106,11 +1101,9 @@ const KWX = {   // icon, value, meaning: what a card does at a glance
   'Lawyer Up': [['badge', 'stop', 'a Warrant this week']], Push: [['fist', 'push', 'a rival neighbourhood next door, or +4 defence at home']], Hit: [['hit', 'hit', 'a rival spot next to your turf']],
   'Stand Firm': [['shield', '+3', '🛡 in one neighbourhood this week']], 'Street Price War': [['cash', '+1', 'Street Value on your border Corners this week']], 'Protection Racket': [['cash', '$15', 'per empty neighbour of your Fronts, this week']],
   Upgrade: [['up', '+1', 'level, up to 3']], Overhaul: [['up', '+1', 'level past 3, up to 10']],
-  Quiet: [['flame', '−1', 'Heat here']], Reinforced: [['shield', '+3', '🛡 here']], Armed: [['sword', '+2', '⚔ here'], ['flame', '+1', 'Heat here']], Express: [['car', '+1', 'neighbourhood further to link']],
-  'Prime Spot': [['cash', '+1', 'Street Value here']], Bulk: [['pkg', '+4', 'units here']], Pure: [['mult', '+½', 'cut here']],
-  Chemist: [['pkg', '+3', 'units at every Lab']], Wholesaler: [['mult', '+½', 'cut at every Stash']], Promoter: [['cash', '+½', 'Street Value at every Corner and Front']], Fence: [['stack', '$5', 'a unit for leftover stock']],
-  'Defence Attorney': [['flame', '−1', 'Heat per neighbourhood with a full line']], 'Dirty Cops': [['badge', '3', 'police raid rival turf from heat 3']], 'Plaza Boss': [['cash', '+1', 'Street Value on Corners on a full line']],
-  'Courier Network': [['van', '+1', 'Street Value on Lab → Corner links']], Consigliere: [['plus', '+1', 'connection slot']], Laundromat: [['cash', '+1', 'Street Value at every Front']], Omerta: [['shield', '50%', 'of rival Hits fail']]};
+  Quiet: [['flame', '−1', 'Heat here']],
+  'Defence Attorney': [['flame', '−1', 'Heat per neighbourhood with a full line']], 'Dirty Cops': [['badge', '3', 'police raid rival turf from heat 3']],
+ };
 function kwFor(name) {   // operations: their level-1 numbers, read from rules.js
   const own = Rules.C[name]?.kw || KWX[name] || KWX[FXN(name)]; if (own) return own; const c = CARDS[name]; if (c.cls !== 'op') return [];
   const op = Rules.OPS[c.op], m = Rules.C[name].mod || {}, v = k => { const x = m[k] ?? op[k]; return Array.isArray(x) ? x[0] : x; }, heat = c.op === 'front' && GANG().frontHeat === 0 ? 0 : v('heat'), o = [];
@@ -1290,7 +1283,7 @@ function bossWarStep() {  // boss week: the all-out war, before the count (about
   nt(() => { resolveBossWar(); G.bossDone = 1; strobe(win ? 'win' : 'police'); render(); G.events.slice(n0).forEach(e => toast(e)); }, wait);
   return T0 + dur + (lop ? 900 : 1700) + NIGHT_GAP;
 }
-function runnersStep() {   // the night follows the product: Labs make units, parcels run to the Stashes, Stashes cut, parcels run to the sellers, sellers mark up and the cash floats away
+function runnersStep() {   // the night follows the money: each Lab sends its Base down its lines, Stashes multiply by their cut, sellers by Street Value, sellers mark up and the cash floats away
   const b = calc(), B = b.B, L = b.links, opOf = sid => B.bySite[sid], op = sid => CARDS[opOf(sid).card].op, path = l => Rules.sitePath(l[0], l[1]);
   const dur = p => Math.max(1100, Math.min(2200, 900 + p.reduce((a, q, i) => i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0, 0) * 1400)) * NS;
   const labs = [...new Set(L.filter(l => op(l[0]) === 'lab').map(l => l[0]))], stashes = [...new Set(L.filter(l => op(l[0]) === 'stash').map(l => l[0]))], sellers = [...new Set(L.filter(l => l[2] === 'sell').map(l => l[1]))];
