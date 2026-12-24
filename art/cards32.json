@@ -1,0 +1,321 @@
+{
+ "image": "downtown_cards_32.png",
+ "size": 32,
+ "cards": {
+  "Lab": {
+   "cartel": {
+    "file": "art/cards/lab-cartel.png",
+    "x": 0,
+    "y": 0
+   },
+   "family": {
+    "file": "art/cards/lab-family.png",
+    "x": 32,
+    "y": 0
+   }
+  },
+  "Stash House": {
+   "cartel": {
+    "file": "art/cards/stash-house-cartel.png",
+    "x": 64,
+    "y": 0
+   },
+   "family": {
+    "file": "art/cards/stash-house-family.png",
+    "x": 96,
+    "y": 0
+   }
+  },
+  "Corner": {
+   "cartel": {
+    "file": "art/cards/corner-cartel.png",
+    "x": 128,
+    "y": 0
+   },
+   "family": {
+    "file": "art/cards/corner-family.png",
+    "x": 160,
+    "y": 0
+   }
+  },
+  "Crew": {
+   "cartel": {
+    "file": "art/cards/crew-cartel.png",
+    "x": 192,
+    "y": 0
+   },
+   "family": {
+    "file": "art/cards/crew-family.png",
+    "x": 224,
+    "y": 0
+   }
+  },
+  "Warehouse Lab": {
+   "any": {
+    "file": "art/cards/warehouse-lab.png",
+    "x": 0,
+    "y": 32
+   }
+  },
+  "Mule Run": {
+   "any": {
+    "file": "art/cards/mule-run.png",
+    "x": 32,
+    "y": 32
+   }
+  },
+  "Enforcer": {
+   "any": {
+    "file": "art/cards/enforcer.png",
+    "x": 64,
+    "y": 32
+   }
+  },
+  "Back Room": {
+   "any": {
+    "file": "art/cards/back-room.png",
+    "x": 96,
+    "y": 32
+   }
+  },
+  "Social Club": {
+   "any": {
+    "file": "art/cards/social-club.png",
+    "x": 128,
+    "y": 32
+   }
+  },
+  "Front Business": {
+   "any": {
+    "file": "art/cards/front-business.png",
+    "x": 160,
+    "y": 32
+   }
+  },
+  "Soldier": {
+   "any": {
+    "file": "art/cards/soldier.png",
+    "x": 192,
+    "y": 32
+   }
+  },
+  "Bribe": {
+   "any": {
+    "file": "art/cards/bribe.png",
+    "x": 224,
+    "y": 32
+   }
+  },
+  "Lie Low": {
+   "any": {
+    "file": "art/cards/lie-low.png",
+    "x": 0,
+    "y": 64
+   }
+  },
+  "Lawyer Up": {
+   "any": {
+    "file": "art/cards/lawyer-up.png",
+    "x": 32,
+    "y": 64
+   }
+  },
+  "Push": {
+   "any": {
+    "file": "art/cards/push.png",
+    "x": 64,
+    "y": 64
+   }
+  },
+  "Hit": {
+   "any": {
+    "file": "art/cards/hit.png",
+    "x": 96,
+    "y": 64
+   }
+  },
+  "Stand Firm": {
+   "any": {
+    "file": "art/cards/stand-firm.png",
+    "x": 128,
+    "y": 64
+   }
+  },
+  "Street Price War": {
+   "any": {
+    "file": "art/cards/street-price-war.png",
+    "x": 160,
+    "y": 64
+   }
+  },
+  "Protection Racket": {
+   "any": {
+    "file": "art/cards/protection-racket.png",
+    "x": 192,
+    "y": 64
+   }
+  },
+  "Upgrade": {
+   "any": {
+    "file": "art/cards/upgrade.png",
+    "x": 224,
+    "y": 64
+   }
+  },
+  "Overhaul": {
+   "any": {
+    "file": "art/cards/overhaul.png",
+    "x": 0,
+    "y": 96
+   }
+  },
+  "Quiet": {
+   "any": {
+    "file": "art/cards/quiet.png",
+    "x": 32,
+    "y": 96
+   }
+  },
+  "Reinforced": {
+   "any": {
+    "file": "art/cards/reinforced.png",
+    "x": 64,
+    "y": 96
+   }
+  },
+  "Armed": {
+   "any": {
+    "file": "art/cards/armed.png",
+    "x": 96,
+    "y": 96
+   }
+  },
+  "Express": {
+   "any": {
+    "file": "art/cards/express.png",
+    "x": 128,
+    "y": 96
+   }
+  },
+  "Prime Spot": {
+   "any": {
+    "file": "art/cards/prime-spot.png",
+    "x": 160,
+    "y": 96
+   }
+  },
+  "Bulk": {
+   "any": {
+    "file": "art/cards/bulk.png",
+    "x": 192,
+    "y": 96
+   }
+  },
+  "Pure": {
+   "any": {
+    "file": "art/cards/pure.png",
+    "x": 224,
+    "y": 96
+   }
+  },
+  "Chemist": {
+   "any": {
+    "file": "art/cards/chemist.png",
+    "x": 0,
+    "y": 128
+   }
+  },
+  "Wholesaler": {
+   "any": {
+    "file": "art/cards/wholesaler.png",
+    "x": 32,
+    "y": 128
+   }
+  },
+  "Promoter": {
+   "any": {
+    "file": "art/cards/promoter.png",
+    "x": 64,
+    "y": 128
+   }
+  },
+  "Fence": {
+   "any": {
+    "file": "art/cards/fence.png",
+    "x": 96,
+    "y": 128
+   }
+  },
+  "Defence Attorney": {
+   "any": {
+    "file": "art/cards/defence-attorney.png",
+    "x": 128,
+    "y": 128
+   }
+  },
+  "Dirty Cops": {
+   "any": {
+    "file": "art/cards/dirty-cops.png",
+    "x": 160,
+    "y": 128
+   }
+  },
+  "Plaza Boss": {
+   "any": {
+    "file": "art/cards/plaza-boss.png",
+    "x": 192,
+    "y": 128
+   }
+  },
+  "Courier Network": {
+   "any": {
+    "file": "art/cards/courier-network.png",
+    "x": 224,
+    "y": 128
+   }
+  },
+  "Consigliere": {
+   "any": {
+    "file": "art/cards/consigliere.png",
+    "x": 0,
+    "y": 160
+   }
+  },
+  "Laundromat": {
+   "any": {
+    "file": "art/cards/laundromat.png",
+    "x": 32,
+    "y": 160
+   }
+  },
+  "Omerta": {
+   "any": {
+    "file": "art/cards/omerta.png",
+    "x": 64,
+    "y": 160
+   }
+  }
+ },
+ "toned": {
+  "Enforcer": {
+   "file": "art/cards-toned/enforcer.png",
+   "x": 96,
+   "y": 160
+  },
+  "Push": {
+   "file": "art/cards-toned/push.png",
+   "x": 128,
+   "y": 160
+  },
+  "Armed": {
+   "file": "art/cards-toned/armed.png",
+   "x": 160,
+   "y": 160
+  },
+  "Omerta": {
+   "file": "art/cards-toned/omerta.png",
+   "x": 192,
+   "y": 160
+  }
+ }
+}
