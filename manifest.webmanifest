@@ -1,6 +1,6 @@
 {
- "name": "Winnipeg",
- "short_name": "Winnipeg",
+ "name": "Coldblock",
+ "short_name": "Coldblock",
  "start_url": "./index.html",
  "scope": "./",
  "display": "fullscreen",

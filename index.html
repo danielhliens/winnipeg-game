@@ -1,22 +1,22 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#05060d"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><link rel="apple-touch-icon" href="icons/icon-192.png"><script>(()=>{const K="winnipeg_save_v1";let get=null;const save=()=>{try{const d=get&&get();if(d&&d.G)localStorage.setItem(K,JSON.stringify(d));else localStorage.removeItem(K)}catch(e){}};window.claude={hot:{snapshot(f){get=f;setInterval(save,4000);addEventListener("visibilitychange",()=>{if(document.hidden)save()});addEventListener("pagehide",save)},ready(go){let d={};try{d=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){}go(d)}}};if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))})();</script>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#05060d"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><link rel="apple-touch-icon" href="icons/icon-192.png"><script>(()=>{const K="coldblock-live-save-v1";let get=null,live=false;const save=()=>{try{const d=get&&get();if(d&&d.G){live=true;localStorage.setItem(K,JSON.stringify(d))}else if(live)localStorage.removeItem(K)}catch(e){}};window.claude={hot:{snapshot(f){get=f;setInterval(save,4000);addEventListener("visibilitychange",()=>{if(document.hidden)save()});addEventListener("pagehide",save)},ready(go){let d={};try{d=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){}go(d)}}};if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));const sw=navigator.serviceWorker;if(sw){let had=!!sw.controller;sw.addEventListener("controllerchange",()=>{if(!had){had=true;return}const go=()=>{const d=get&&get();if(d&&d.G&&d.G.night&&d.G.phase==="play")return setTimeout(go,1500);save();location.reload()};go()})}})();</script>
 </head><body>
 <meta charset="utf-8">
-<title>Winnipeg</title>
+<title>Coldblock</title>
 
-<meta name="claude:search" content="A browser prototype of a turn-based strategy card game played on a real map of Downtown Winnipeg. Each week the player places operations on real stores, houses, corners and industrial buildings to meet a rising quota, as the Cartel or the Family, while the rival gang and the police move against them.">
+<meta name="claude:search" content="A turn-based strategy card game played on pixel-art maps of real cities. Each week the player places operations on real shops, houses, corners and industrial buildings to meet a rising quota, while a rival gang and the police move against them.">
 <meta name="claude:viewport-fit-sides" content="cover">
 
 
 <style>@font-face{font-family:Silkscreen;src:url(fonts/Silkscreen-Regular.ttf) format("truetype");font-weight:400;font-display:block}</style><link rel="stylesheet" href="map.css"><link rel="stylesheet" href="game.css">
 <canvas id="c"></canvas>
-<div class="h" id="tl"><b>Winnipeg</b><span id="sel">Tap an area to select it</span><span id="hint">Drag to pan, scroll or pinch to zoom, double-tap to zoom in</span></div>
+<div class="h" id="tl"><b id="atCity"></b><span id="sel">Tap an area to select it</span><span id="hint">Drag to pan, scroll or pinch to zoom, double-tap to zoom in</span></div>
 <div class="h" id="ct"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="hm" aria-label="Reset view">⌂</button><button id="lg" aria-label="Store types" aria-expanded="false">◎</button><button id="dn" aria-label="Retail density layer" aria-pressed="false">▦</button><button id="th" aria-label="Switch light and dark">◐</button></div>
 <div class="h" id="lgp" hidden></div>
 <div class="h" id="dk" hidden><b>Map layer</b><div id="dkl"></div><i></i><span><em>low</em><em>high</em></span></div>
 <div class="h" id="bl"><span id="rd">Loading</span></div>
-<div class="h" id="at">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Boundaries: City of Winnipeg and Government of Manitoba open data. Shop names are fictional.</div>
+<div class="h" id="at">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> <span id="atMore"></span></div>
 <div class="h" id="ld"><span id="ldt">Loading the map</span><div class="bar"><i id="ldb"></i></div></div>
-<style>body:not(.city) #hm{display:none}</style><div id="gVig"></div><div id="gRotate"><div><b>Turn your phone sideways</b><span>Winnipeg plays in landscape.</span></div></div><div id="gFade"></div>
+<style>body:not(.city) #hm{display:none}</style><div id="gBoot" style="position:fixed;inset:0;z-index:60;background:#05060d"></div><div id="gVig"></div><div id="gRotate"><div><b>Turn your phone sideways</b><span>Coldblock plays in landscape.</span></div></div><div id="gFade"></div>
 <div class="g" id="gTop">
   <div class="hud">
     <button class="chip" id="wBox" aria-label="Week">CAL<b id="hWeek">–</b></button>
@@ -37,7 +37,7 @@
     <div id="gHandWrap"><div id="gHand"></div></div>
     <div class="acts"><div class="ar"><button class="galt" id="gSwap">Swap · 2</button><button class="galt" id="gSwapX" hidden aria-label="Cancel swap">✕</button><button class="galt" id="gPlace" aria-label="Place the selected card">Place</button></div><button class="gbig" id="gEnd">Pass</button></div>
   </div>
-  <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Winnipeg &amp; Manitoba open data · Shop names fictional</div>
+  <div class="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><span id="gCredit"></span></div>
 </div>
 <div class="g" id="gHint" hidden></div>
 <div class="g" id="gCard" hidden></div>
@@ -46,7 +46,10 @@
 <div class="g" id="gToast"></div>
 <div class="g" id="gPhone"></div>
 <div class="g" id="gPeek" hidden></div>
-<div class="g" id="gCity" hidden><canvas id="tCity" aria-hidden="true"></canvas><div id="tShade"></div><div id="tUi"><h1 id="tLogo" aria-label="Winnipeg"></h1><div id="gDist" role="radiogroup" aria-label="District"></div><div id="tAct"><button class="t" id="gCityHelp">How to play</button><button class="t" id="gCitySet">Settings</button><button id="gCityPlay">Play</button></div></div><a id="tCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><div id="gLoad" hidden><i></i><span>Drawing the district…</span></div></div>
+<div class="g" id="gLines" hidden></div>
+<div class="g" id="gLab" hidden></div>
+<div id="gCold" hidden><canvas id="cbArt" role="img" aria-label="Coldblock: the name in glowing pixel letters over a city skyline at night"></canvas><div id="cbUi"><nav id="cbMenu"><button class="main" id="cbPlay"><span>Play</span></button><button id="cbCities" aria-expanded="false"><span>Cities</span></button><button id="cbSet"><span>Settings</span></button></nav><div id="cbSub"></div></div></div>
+<div class="g" id="gCity" hidden><canvas id="tCity" aria-hidden="true"></canvas><div id="tShade"></div><div id="tUi"><h1 id="tLogo" aria-label=""></h1><div id="gDist" role="radiogroup" aria-label="District"></div><div id="tRule" aria-live="polite"></div><div id="tAct"><button class="t" id="gCityHelp">How to play</button><button class="t" id="gCitySet">Settings</button><button id="gCityPlay">Play</button></div></div><a id="tCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><div id="gLoad" hidden><i></i><span>Drawing the district…</span></div></div>
 <div class="g" id="gTally" aria-live="polite"></div>
 <div class="g" id="gCount"></div>
 <div class="g" id="gSkip" hidden></div>
@@ -54,8 +57,8 @@
 <div class="g" id="gStrobe"></div>
 <div class="g" id="gModal" hidden><div id="gMbox"></div></div>
 
-<script src="map.js"></script>
-<script src="game.js"></script>
+<script src="pack.js"></script>
+<script>CityPack.start("Coldblock", ['map.js', 'game.js']);</script>
 
 
 </body></html>
